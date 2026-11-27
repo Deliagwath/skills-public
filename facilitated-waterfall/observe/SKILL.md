@@ -1,11 +1,11 @@
 ---
 name: facilitated-waterfall-observe
-description: Closes work awaiting an observed effect from evidence of real use. Takes one awaiting Task (or a probe held open by an effect leg), reads where its Effect check says the effect shows, and leaves exactly one ledger line — done, effect not achieved, or checked. Reads and records only. Use when the frontier lists Tasks awaiting an observed effect, when asked whether something built is actually working in use, or to run an evidence pass.
+description: Closes work awaiting an observed effect from evidence on the real system. Takes one awaiting Task (or a probe held open by an effect leg), reads where its Effect check says the effect shows, drives the effect on the live system when use has not produced it, and leaves exactly one ledger line — done, effect not achieved, or checked. Drives and records; never fixes. Use when the frontier lists Tasks awaiting an observed effect, when asked whether something built is actually working in use, or to run an evidence pass.
 ---
 
-Take one piece of built work whose effect has not been seen yet, look where that effect would show in normal use, and record what you found. One pass, one line. Read `conventions` for the ledger lines, the Effect check format and the commit step.
+Take one piece of built work whose effect has not been seen yet, look where that effect would show on the live system, bring the effect about yourself when use has not, and record what you found. One pass, one line. Read `conventions` for the ledger lines, the Effect check format and the commit step.
 
-**Governing decision:** adr-0013 (and adr-0003, adr-0004 under it). An agent may write `done` or `effect not achieved` from evidence of real use it read. Every look leaves a line. The pass reads and records.
+**Governing decision:** adr-0014 (and adr-0003, adr-0004 under it). An agent may write `done` or `effect not achieved` from evidence on the real system, whether use produced it or the agent drove it. Every look leaves a line. The pass drives and records; it never fixes.
 
 `sp` lives at `~/.agent-skills/facilitated-waterfall/scripts/sp`; test that file. Without it, read the ledgers and frontmatter by hand and append the line yourself, in the same format.
 
@@ -31,10 +31,15 @@ The Where is a place normal operation writes to. A test, a Verification step or 
 
 ## Phase 3 — Read the evidence
 
-Read the Where for **use the system produced on its own** inside the window: after the build date, up to now.
+Read the Where first, for use the system produced inside the window: after the build date, up to now. When that use already shows the effect or its failure, it is the evidence; go to Phase 4.
 
-- **Evidence is use the system produced.** Test requests, staged events, replayed Verification and runs you start yourself show mechanics only (adr-0013 §1); `verifying-live-effect.md`'s "drive the experiment yourself" belongs to a bottom-up probe.
-- **Read-only.** Query the store, tail the log, open the route, run the read command. Leave the system you are reading — config, data, services, the code under test — as it is.
+Otherwise **drive the effect** (adr-0014 §1):
+- Bring about the cheapest real instance of the event the Effect check names, on the live system the Task changed: fire the real job, call the real route, trigger the real restart, start the real run. Restarting services, applying a recorded fix and starting another system's work are allowed when the event needs them (§3).
+- Note the instance before you read: its id, its time, and what you did to cause it. Then read the same Where for it.
+- Never count as evidence: a scratch copy or test fixture, a replay of the Verification steps, the test suite, or a restated `implemented` line.
+- When the Effect check says the event must not be driven, or the event is out of your reach (a human at a console, a credential you lack, a wait no act can shorten), do not drive. Write `checked` naming the act that is missing (§4).
+
+- **Drive, never fix.** Change the system's state the way use would (a row written, a job fired, a service restarted). Leave its code and config as they are: a failure is recorded, not repaired (§2).
 - **Negative checks need provenance, and present zeros are values** (`bottom-up/references/verifying-live-effect.md`). "No X in the log" counts when the log exists and belongs to the process. A `0` with no null marker is the system's own number.
 - **Read durable records for transient artifacts.** A control file a run unlinks when it finishes (a stop file, a lock, a marker) is normally absent afterwards. Query the durable column the same code writes instead (a run row's `stop_requested` / `outcome`, the summary line in the run's own output).
 - **Prove a removal with the same store's before.** When the build deleted a gate, a window or a filter, the store's own rows *before* the build stamp are the counterfactual: the refusal rows it used to write, how many, and the timestamp of the last one, which pins the switchover. Pair that with the in-window absence.
@@ -45,15 +50,17 @@ Read the Where for **use the system produced on its own** inside the window: aft
 
 | What the reading showed | Line |
 |---|---|
-| The effect, as the check's **Seen** describes it, in real use inside the window | `sp ledger done <task-id> "<what was seen> — <store/path>, <window>"` |
-| The check's **Not achieved**: the use happened and the effect did not follow | `sp ledger not-achieved <task-id> "<what was seen> — <store/path>, <window>"` |
-| Neither: no real opportunity yet, the store is empty, or only part of the effect showed | `sp ledger checked <task-id> "looked at <where>, <window>; <what is still missing>"` |
+| The effect, as the check's **Seen** describes it, on the live system inside the window | `sp ledger done <task-id> "<what was seen> — <store/path>, <window>[; driven: <instance id, time>]"` |
+| The check's **Not achieved**: the event happened, used or driven, and the effect did not follow | `sp ledger not-achieved <task-id> "<what was seen> — <store/path>, <window>[; driven: <instance id, time>]"` |
+| Neither: the event could not be driven, or only part of the effect showed | `sp ledger checked <task-id> "looked at <where>, <window>; <what is still missing>"` |
 
-**A `checked` line names the shape of the missing opportunity:** what would have to change for the leg to get an instance, and whether the current system can produce one at all. When the first real opportunity is structurally unreachable — a queue tier that is never picked while the higher tiers always have work — say so: "not yet" and "cannot yet unless X changes" send the next session to different work.
+Mark a driven instance `driven:` in the line, the way the operator's word is marked as the operator's.
+
+**A `checked` line names the act that is missing:** what would bring about the event, why you could not, and who can (the operator at the console, a holder of the credential). When the event is structurally unreachable — a queue tier that is never picked while the higher tiers always have work — say so: "not yet" and "cannot yet unless X changes" send the next session to different work.
 
 **`done` requires all of these;** when one is missing, write `checked` and say which:
 - the line describes something the Plan's Verification and the implemented line do not;
-- the evidence is use the system produced;
+- the evidence comes from the live system, produced by use or driven by you, and a driven instance is marked;
 - the line names a store or path and a window;
 - the whole effect showed. A partial effect takes `checked`, plus the `## Amendment` record `conventions` sets for a partially observed effect.
 
@@ -78,6 +85,6 @@ In a few lines: the item, the check used (as written, or derived and appended), 
 
 - One pass, one item, one line.
 - When the shared `docs/<kind>s/LEDGER.md` already holds another session's uncommitted lines (common in unattended runs, whose ticks write block lines), commit the amendment path-scoped, leave the ledger line in the working tree, and say so; `sp` reads the working tree, and the line survives a later revert.
-- Evidence is use the system produced; Verification results stay on the implemented line; the pass reads and records.
+- Evidence comes from the live system, used or driven; Verification results stay on the implemented line; the pass drives and records, and never fixes.
 - Unattended runs (overseer, a background job) follow the same rules. A question only the operator can answer, such as "is this effect still wanted?", goes into the `checked` line as what is still missing.
 - A Task receives the Phase 2 amendment when it has no check, and no other edit.

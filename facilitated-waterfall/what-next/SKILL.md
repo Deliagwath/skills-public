@@ -117,7 +117,7 @@ Present three next actions, ranked best-first. Each maps a frontier gap to the s
 | Plan not implemented | `/implement` on that Plan; name the failing/missing verification |
 | Code exists but no doc | Document the built work so the graph reflects it; `/audit-doc` to check it stayed inside the ADRs/Plan |
 | Effect not achieved (task ledger) | `bottom-up` with that ledger line as the Trigger |
-| Awaiting an observed effect | `observe` on that Task (adr-0013): it reads where the Task's Effect check says the effect shows and leaves one line, `done`, `effect not achieved` or `checked`. When the operator says the effect has been seen, `observe` records that too, as their word |
+| Awaiting an observed effect | `observe` on that Task (adr-0014): it reads where the Task's Effect check says the effect shows, drives the effect when use has not produced it, and leaves one line, `done`, `effect not achieved` or `checked`. When the operator says the effect has been seen, `observe` records that too, as their word |
 | Everything implemented | Propose a new Direction angle from a gap in the README/codebase; `/shape` |
 
 Rank by leverage: shallower frontier stages unblock more downstream work. "Awaiting an observed effect" ranks below every frontier row and takes a slot when fewer than three frontier gaps exist; otherwise give its count in one line. Give each recommendation one sentence of rationale naming the evidence. When fewer than three distinct gaps exist, recommend fewer.
