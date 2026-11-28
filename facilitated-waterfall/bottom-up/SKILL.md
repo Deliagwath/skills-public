@@ -63,13 +63,21 @@ State the trigger and the candidate quick-fix in one or two lines.
 
 When a probe is due (*When to open a probe*), create it with `sp new probe "<title>" --relates <governing id>,…`. It writes the id (`probe-YYYY-MM-DD-slug`), `status: open` and the section skeleton, and prints the path (without `sp`, write them by hand). Keep the title a few words: it becomes the id used in every link, command and ledger line. Fill the **Trigger** section. Authoring above the line waits for Phase 3.
 
-**Routing a pointer trigger.** List every open probe under the pointer and read each one's **Open questions** for what it still needs; `sp frontier` gives all open probes the same `bottom-up` label, and the Open questions tell them apart. Take the first case that applies:
+**Routing a pointer trigger.** Task work comes before probe work. `sp frontier` lists the `resume` rows (open probes) above the `task` rows, so read the whole frontier under the pointer before you pick. Take the first case that applies:
 
-1. **A probe whose only open leg is an effect wait** (built and verified, waiting on real use) → load `observe` and run one evidence pass on that leg (adr-0013 §5). When the pass records the effect or its failure, close the probe with Phase 5 in this session; otherwise continue down this list.
-2. **An open probe with a workable leg** (an Open question to resolve, a plan build to continue, a fix to finish) → resume it per *Resuming an open probe*, in `sp frontier` order.
-3. **Otherwise** → take the first non-probe frontier row under the pointer: an `effect not achieved` line is this skill's trigger; an unplanned Task goes to `plan`, then `implement`; an unimplemented Plan goes to `implement`; a Task awaiting an observed effect goes to `observe`; built work with no ledger line is reconciled (Phase 5's ledger gate).
+1. **A `requested` row** (the operator marked it with `sp ledger requested`), of any kind → work it per its kind, below.
+2. **A Task row**, in `sp frontier` order:
+   - an `effect not achieved` line is this skill's trigger;
+   - an unplanned Task goes to `plan`, then `implement`;
+   - an unimplemented Plan goes to `implement`;
+   - built work with no ledger line is reconciled (Phase 5's ledger gate).
+   When the Task's own open probe holds its in-flight work, resume that probe per *Resuming an open probe*, and carry the Task through it.
+3. **An open probe**, once no Task row is open. Read each probe's **Open questions** for what it still needs (`sp frontier` gives every open probe the same `bottom-up` label):
+   - **only an effect wait is open** (built and verified, waiting on real use) → load `observe` and run one evidence pass on that leg (adr-0013 §5). When the pass records the effect or its failure, close the probe with Phase 5 in this session; otherwise go to the next probe;
+   - **a workable leg is open** (an Open question to resolve, a plan build to continue, a fix to finish) → resume it per *Resuming an open probe*, in `sp frontier` order.
+4. **A Task awaiting an observed effect** (`sp frontier --awaiting`) → `observe`. This class ranks below every other row (adr-0013 §5).
 
-Name the row you took and why in the reply.
+Name the row you took and why in the reply, including the Task rows you passed over and why.
 
 ## Phase 2 — Situate
 
