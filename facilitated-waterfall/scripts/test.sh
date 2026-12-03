@@ -8,6 +8,9 @@ export LC_ALL
 # A user's own call log (Direction 005) never sees fixture calls; log_tests sets
 # its own.
 unset SP_LOG SP_LOG_LEVEL SP_LOG_META
+# Nor a per-machine workspace map (adr-0015 §2): ws_tests sets its own.
+SP_WORKSPACES=/nonexistent/sp-workspaces
+export SP_WORKSPACES
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 SP=${SP_UNDER_TEST:-$HERE/sp}
@@ -1883,6 +1886,57 @@ else
 fi
 run_mode grep none
 log_tests
+
+# 45. Workspace names (task-040, adr-0015 §1-3): a <name>: link resolves to one
+# checkout, by declared name, from any worktree; duplicates are refused. Run once.
+ws_tests() {
+	echo "== workspace names"
+	W=$TMP/ws
+	rm -rf "$W"; mkdir -p "$W"
+	mkws() { # mkws <dir> [declared name]: a committed repo with one Epic
+		mkdir -p "$1/docs/epics"
+		git -C "$1" init -q
+		printf -- '---\nid: epic-001\ntitle: "E"\ncreated: 2026-10-13\nrelates: []\n---\n\n# Epic 001: E\n' >"$1/docs/epics/001-e.md"
+		[ -z "${2:-}" ] || printf '%s\n' "$2" >"$1/docs/.workspace"
+		git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm init
+	}
+	mkws "$W/home"; mkws "$W/side"; mkws "$W/clone-folder" named
+	mkws "$W/twin"; mkws "$W/twin-copy" twin
+	mkdir -p "$W/.worktrees"
+	git -C "$W/home" worktree add -q "$W/.worktrees/home-b" -b b 2>/dev/null
+	git -C "$W/side" worktree add -q "$W/side-waiting" -b w 2>/dev/null
+	newt() { # newt <workspace> <link>: the new line, then the file is removed
+		o=$(cd "$1" && "$SP" new task "Cross" --relates "$2" 2>&1)
+		f=$(printf '%s\n' "$o" | awk '$1 == "new" { print $3 }')
+		[ -z "$f" ] || rm -f "$1/$f"
+		printf '%s\n' "$o"
+	}
+	has "45a main checkout: a sibling by folder name" "$(newt "$W/home" side:epic-001)" '^new       task-'
+	has "45b worktree under .worktrees: the same link resolves" "$(newt "$W/.worktrees/home-b" side:epic-001)" '^new       task-'
+	has "45c a declared docs/.workspace name wins over the folder" "$(newt "$W/home" named:epic-001)" '^new       task-'
+	out=$(newt "$W/home" clone-folder:epic-001)
+	has "45d a declared repo is not found by its folder name" "$out" 'no workspace clone-folder with a docs/ in '"$W"', and no entry for it in /nonexistent/sp-workspaces'
+	hasnt "45e a worktree beside its main collapses to it" "$(newt "$W/home" side:epic-001)" 'two checkouts'
+	has "45e2 a worktree is named by its main worktree" "$(newt "$W/side-waiting" home:epic-001)" '^new       task-'
+	out=$(newt "$W/home" twin:epic-001)
+	has "45f two clones claiming one name refuse" "$out" 'two checkouts claim the name twin'
+	has "45g the refusal names both paths" "$out" "$W/twin-copy and $W/twin:\\|$W/twin and $W/twin-copy:"
+	has "45g2 and the map to pin one in" "$out" 'pin one in /nonexistent/sp-workspaces as "twin <path>"'
+	hasnt "45h nothing was written on a refusal" "$(ls "$W/home/docs/tasks" 2>/dev/null)" 'cross'
+	printf '# pins\ntwin  %s\n' "$W/twin-copy" >"$TMP/wsmap"
+	has "45i a map entry pins one and wins over the scan" "$(SP_WORKSPACES=$TMP/wsmap newt "$W/home" twin:epic-001)" '^new       task-'
+	printf 'side %s\n' "$W/side-waiting" >"$TMP/wsmap"
+	has "45j a map entry naming a worktree collapses to its main" "$(SP_WORKSPACES=$TMP/wsmap newt "$W/.worktrees/home-b" side:epic-001)" '^new       task-'
+	printf 'side %s\n' "$W/nowhere" >"$TMP/wsmap"
+	has "45k a map entry to no checkout refuses, naming the map" "$(SP_WORKSPACES=$TMP/wsmap newt "$W/home" side:epic-001)" "the map $TMP/wsmap pins side to $W/nowhere"
+	git -C "$W/.worktrees/home-b" checkout -q -b t2 2>/dev/null
+	mkdir -p "$W/.worktrees/home-b/docs/tasks"
+	printf -- '---\nid: task-001\ntitle: "T"\ncreated: 2026-10-13\nrelates: []\n---\n\n# Task 001: T\n' >"$W/.worktrees/home-b/docs/tasks/001-t.md"
+	out=$(cd "$W/.worktrees/home-b" && "$SP" relate task-001 --to side:epic-001 2>&1)
+	has "45l relate --to resolves from a worktree" "$out" 'relates += side:epic-001 (changed)'
+	has "45m the link is written as given" "$(cat "$W/.worktrees/home-b/docs/tasks/001-t.md")" '^relates: \[side:epic-001\]$'
+}
+ws_tests
 
 # check-graph.py (conventions -> Batch check): links are judged after every id is known.
 check_graph_tests() {

@@ -2491,12 +2491,72 @@ other_ws() {
 	*/*) [ -f "$par/$r" ] || die "$r names no doc: no file at $par/$r" ;;
 	*)
 		ws=${r%%:*} id=${r#*:}
-		[ -d "$par/$ws/docs" ] || die "$r names no doc: no workspace $ws with a docs/ in $par"
-		SP_LOG= "$SELF" -C "$par/$ws" outline "$id" >/dev/null 2>"$T/ows" ||
+		wsr=$(ws_resolve "$ws") || die "$r names no doc: $(sed -n '1s/^sp: //p' "$T/wsr")"
+		SP_LOG= "$SELF" -C "$wsr" outline "$id" >/dev/null 2>"$T/ows" ||
 			die "$r names no doc: in $ws, $(sed -n '1s/^sp: //p' "$T/ows")"
 		;;
 	esac
 	printf '%s\n' "$r"
+}
+
+# Workspace names (adr-0015 §1-3). A repo is named by its docs/.workspace, else by
+# the folder of its main worktree. ws_main <dir> prints the main worktree of the
+# checkout at dir (worktrees collapse to it), or fails when dir is no git checkout.
+ws_main() {
+	c=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+	c=$(cd "$c" 2>/dev/null && pwd -P) || return 1
+	printf '%s\n' "${c%/*}"
+}
+ws_name() { # ws_name <main worktree>
+	if [ -f "$1/docs/.workspace" ]; then
+		sed -n '1{s/[[:space:]]//g;p;}' "$1/docs/.workspace"
+	else
+		printf '%s\n' "${1##*/}"
+	fi
+}
+
+# ws_resolve <name>: prints the main worktree that carries the name, from the
+# per-machine map first, else from one level of the folder that holds this
+# workspace's main worktree. Fails with the reason on the first line of $T/wsr.
+# Called only for a <name>: link, so a workspace without one never scans (§5).
+ws_resolve() {
+	n=$1 map=${SP_WORKSPACES:-$HOME/.config/sp/workspaces}
+	if [ -f "$map" ]; then
+		p=$(awk -v n="$n" '$1 == n { sub(/^[^ \t]+[ \t]+/, ""); sub(/[ \t]+$/, ""); print; exit }' "$map")
+		if [ -n "$p" ]; then
+			case $p in "~/"*) p=$HOME/${p#"~/"} ;; esac
+			m=$(ws_main "$p") && [ -d "$m/docs" ] && { printf '%s\n' "$m"; return 0; }
+			echo "sp: the map $map pins $n to $p, which is no git checkout with a docs/" >"$T/wsr"
+			return 1
+		fi
+	fi
+	if [ "$GIT" = 1 ]; then home=${GCD%/*}; else home=$ROOT; fi
+	home=$(cd "$home" && pwd -P)
+	scan=${home%/*}
+	[ -n "$scan" ] || scan=/
+	hit= hits=
+	for d in "$scan"/*/; do
+		d=${d%/}
+		[ -e "$d/.git" ] && [ -d "$d/docs" ] || continue
+		m=$(ws_main "$d") || continue
+		[ "$(ws_name "$m")" = "$n" ] || continue
+		case " $hits " in *" $m "*) continue ;; esac
+		hits="$hits $m"
+		[ -z "$hit" ] || {
+			echo "sp: two checkouts claim the name $n, $hit and $m: pin one in $map as \"$n <path>\"" >"$T/wsr"
+			return 1
+		}
+		hit=$m
+	done
+	[ -n "$hit" ] || {
+		echo "sp: no workspace $n with a docs/ in $scan, and no entry for it in $map" >"$T/wsr"
+		return 1
+	}
+	[ -d "$hit/docs" ] || {
+		echo "sp: $n resolves to $hit, whose main worktree has no docs/" >"$T/wsr"
+		return 1
+	}
+	printf '%s\n' "$hit"
 }
 
 # Today, or SP_TODAY (fixtures pin it).
