@@ -328,7 +328,15 @@ usage     sp frontier [<id|path>] [--awaiting]
           Epics (an Epic whose Tasks table names repo:task-NNN is broken down
           there: each such Task is read in its own ledger, and the row says
           "Tasks in <repo> (open/all open)", or "Tasks closed in <repo> (n/n)"
-          once all are done, abandoned or superseded), partly broken down Epics
+          once all are done, abandoned or superseded; the manifest is the
+          ## Tasks table and every amendment table headed Task), and under such
+          an open Epic one row per open sibling Task, in manifest order, with
+          the row its own workspace's frontier gives it: "task <name>:task-NNN
+          [waits on <id> · ]<class> → <skill> -C <name> · under <epic>", where
+          an open probe holding the Task shows as "resume <probe>", waits on
+          names a Depends-on Task not yet built, and a Task in two Epics is
+          listed once, under the first (an awaiting one only with --awaiting),
+          partly broken down Epics
           (minted Tasks, and (planned) rows still in the manifest), unplanned Tasks,
           unimplemented Plans; one row per artifact, with
           its stage, the skill that closes it and its intent line. Tasks awaiting
@@ -2116,9 +2124,27 @@ xws_manifest() {
 	: >"$T/xman"; : >"$T/xf"
 	for xe in docs/epics/*.md; do
 		[ -f "$xe" ] && [ "$xe" != docs/epics/LEDGER.md ] || continue
-		awk '/^## / { s = ($0 ~ /^## Tasks/); next }
-			s && /^[ \t]*\|/ { l = $0; sub(/^[ \t]*\|/, "", l); sub(/\|.*$/, "", l)
-				while (match(l, /[A-Za-z0-9_.-]+:task-[0-9]+/)) { r = substr(l, RSTART, RLENGTH); if (!(r in seen)) { seen[r] = 1; print FILENAME "\t" r }; l = substr(l, RSTART + RLENGTH) } }' "$xe"
+		# Rows under ## Tasks, and in an amendment's table headed Task (task-042):
+		# an Epic grows its manifest by appended amendments. The Depends-on
+		# column, found by its header, gives each Task's dependencies; a later
+		# "(replaces)" table replaces them, any other later row adds to them.
+		awk '/^## / { s = ($0 ~ /^## Tasks/) ? 1 : ($0 ~ /^## Amendment/) ? 2 : 0; h = 1; next }
+			s && !/^[ \t]*\|/ { h = 1; next }
+			!s { next }
+			{ nc = split($0, C, "|") }
+			h { h = 0; dc = 0; rep = 0; ok = (s == 1)
+				for (i = 2; i < nc; i++) { c = C[i]; gsub(/^[ \t]+|[ \t]+$/, "", c); if (i == 2 && c ~ /^Task/) ok = 1; if (c ~ /^Depends on/) { dc = i; rep = (c ~ /replaces/) } }
+				if (s == 1) ok = 1
+				next }
+			!ok || $0 ~ /^[ \t]*\|[ \t:|-]+$/ { next }
+			{ l = C[2]; d = dc ? C[dc] : ""; dl = ""
+				while (match(d, /([A-Za-z0-9_.-]+:)?task-[0-9]+/)) { dl = dl " " substr(d, RSTART, RLENGTH); d = substr(d, RSTART + RLENGTH) }
+				while (match(l, /[A-Za-z0-9_.-]+:task-[0-9]+/)) {
+					r = substr(l, RSTART, RLENGTH); l = substr(l, RSTART + RLENGTH)
+					if (!(r in seen)) { seen[r] = 1; O[++no] = r }
+					if (rep) D[r] = dl; else D[r] = D[r] dl
+				} }
+			END { for (i = 1; i <= no; i++) { x = D[O[i]]; sub(/^ /, "", x); print FILENAME "\t" O[i] "\t" x } }' "$xe"
 	done >"$T/xman"
 	if [ -n "${1:-}" ]; then
 		awk -v root="$1" "$AWK_FM"'BEGIN {
@@ -2132,7 +2158,7 @@ xws_manifest() {
 		}' </dev/null >>"$T/xman"
 	fi
 	[ -s "$T/xman" ] || return 0
-	cut -f2 "$T/xman" | sort -u >"$T/xrefs"
+	{ cut -f2 "$T/xman"; cut -f3 "$T/xman" | tr ' ' '\n' | grep ':' ; } | sort -u >"$T/xrefs"
 	xws_facts "$T/xrefs" "$T/xf"
 }
 ledgers() {
@@ -2206,12 +2232,14 @@ function tstate(p,  k, s) {
 	return s
 }
 # The facts read in other workspaces (task-041): XM the manifest refs of each
-# Epic, XP the parents of the root, and per ref XS ok|miss|nows|err, XG its
-# one-word state, XTS its tree state, XT its title or the reason it is unread.
+# Epic, XD[epic, ref] the Task refs its Depends-on column names (task-042), XP
+# the parents of the root, and per ref XS ok|miss|nows|err, XG its one-word
+# state, XTS its tree state, XT its title or the reason it is unread; and the
+# row its own frontier gives it (task-042): XR rank, XC class, XK skill, XX text.
 function g_xload(xmanf, xff,  l, a) {
 	if (xmanf == "") return
-	while ((getline l < xmanf) > 0) { split(l, a, "\t"); if (a[1] == "") XP[++nxp] = a[2]; else XM[a[1]] = XM[a[1]] " " a[2] }
-	while ((getline l < xff) > 0) { split(l, a, "\t"); XS[a[1]] = a[2]; if (a[2] == "ok") { XG[a[1]] = a[4]; XTS[a[1]] = a[5]; XT[a[1]] = a[6] } else XT[a[1]] = a[3] }
+	while ((getline l < xmanf) > 0) { split(l, a, "\t"); if (a[1] == "") XP[++nxp] = a[2]; else { XM[a[1]] = XM[a[1]] " " a[2]; XD[a[1], a[2]] = a[3] } }
+	while ((getline l < xff) > 0) { split(l, a, "\t"); XS[a[1]] = a[2]; if (a[2] == "ok") { XG[a[1]] = a[4]; XTS[a[1]] = a[5]; XT[a[1]] = a[6]; XR[a[1]] = a[7]; XC[a[1]] = a[8]; XK[a[1]] = a[9]; XX[a[1]] = a[10] } else XT[a[1]] = a[3] }
 }
 # The frontier class of Epic p, whose manifest names Tasks in the repos o:
 # closed when every one was read and is done, abandoned or superseded there
@@ -2424,8 +2452,37 @@ q_frontier() {
 		# oldest checked date, then id. The date (8 digits) rides under the request key.
 		o = q * 100000000
 		if (r == 9 && (p in CK)) { ck = CK[p]; gsub(/[^0-9]/, "", ck); o += substr(ck, 1, 8) + 0; cls = cls " · checked " CK[p] }
-		if (r < 9 || aw) printf "%d\t%d\t%s\t%-9s %s  %s%s → %s · %s\n", r, o, cid(p), stage, cid(p), (q ? "" : "requested · "), cls, skill, t > rowsf
+		if (r < 9 || aw) printf "%d\t%d\t%s\t0\t%-9s %s  %s%s → %s · %s\n", r, o, cid(p), stage, cid(p), (q ? "" : "requested · "), cls, skill, t > rowsf
 		N[r]++; if (!q && r < 9) NRQ++
+		# A hub Epic (task-042): its sibling Tasks are listed under it, below.
+		if (stage == "epic" && cls ~ /^Tasks in / && (p in XM)) { XE[++nxe] = p; XEO[p] = o }
+	}
+	# The Task refs among the Depends-on refs d of a sibling row still open:
+	# not built (todo, in progress, deferred) or not read. A bare task-NNN is here.
+	function waits(d,  n, a, i, w, q) {
+		w = ""; n = split(d, a, " ")
+		for (i = 1; i <= n; i++) {
+			if (index(a[i], ":")) { if (XS[a[i]] == "ok" && XG[a[i]] ~ /^(implemented|done|abandoned|superseded)$/) continue }
+			else { q = rs(a[i], ""); if (q != "" && (q in GS) && GS[q] ~ /^(implemented|done|abandoned|superseded)$/) continue }
+			w = w (w != "" ? ", " : "") a[i]
+		}
+		return w
+	}
+	# One row per open sibling Task of each hub Epic, in hub frontier order
+	# (requested first, then id), then manifest order; a Task in two Epics
+	# once, under the first. Its class is the one its own frontier gives it.
+	function siblings(  i, j, p, t, n, a, r, w, nm) {
+		for (i = 2; i <= nxe; i++) { t = XE[i]; for (j = i - 1; j >= 1 && (XEO[XE[j]] > XEO[t] || XEO[XE[j]] == XEO[t] && cid(XE[j]) > cid(t)); j--) XE[j + 1] = XE[j]; XE[j + 1] = t }
+		for (i = 1; i <= nxe; i++) {
+			p = XE[i]; n = split(XM[p], a, " ")
+			for (j = 1; j <= n; j++) {
+				r = a[j]; if (r in XSEEN) continue; XSEEN[r] = 1
+				if (XS[r] != "ok" || XC[r] == "" || (XR[r] + 0 >= 9 && !aw)) continue
+				w = waits(XD[p, r]); nm = r; sub(/:.*/, "", nm)
+				printf "%d\t%d\t%s\t%d\t%-9s %s  %s%s → %s -C %s · under %s · %s\n", 6, XEO[p], cid(p), j, "task", r, (w != "" ? "waits on " w " · " : ""), XC[r], XK[r], nm, cid(p), XX[r] > rowsf
+				NSIB++
+			}
+		}
 	}
 	BEGIN {
 		graph_load(idsf, ledf, sizesf); g_xload(xmanf, xff)
@@ -2441,12 +2498,14 @@ q_frontier() {
 			if (p in BL) row(0, "blocked", p, "blocked", "the operator: bottom-up, then sp ledger unblocked")
 			else if ((c = fclass(p)) != "") { split(c, F, SUBSEP); row(F[1] + 0, F[2], p, F[3], F[4]) }
 		}
+		if (nxe) { g_state(); siblings() }
 		split("resume resume product story direction epic task plan", L, " ")
 		s = ""; tot = 0
 		if (N[0]) { tot += N[0]; S["blocked"] = N[0]; SO["blocked"] = 1; O[++no] = "blocked" }
 		for (r = 1; r <= 8; r++) if (N[r]) { tot += N[r]; S[L[r]] += N[r]; if (!(L[r] in SO)) { SO[L[r]] = 1; O[++no] = L[r] } }
 		for (i = 1; i <= no; i++) s = s " · " O[i] " " S[O[i]]
 		if (NRQ) s = s " · requested " NRQ
+		if (NSIB) s = s " · sibling " NSIB
 		printf "frontier  %s · %d %s%s · awaiting an observed effect: %d Task%s%s\n", (root != "" ? canon(root) : "workspace"), tot, (tot == 1 ? "row" : "rows"), s, N[9], (N[9] == 1 ? "" : "s"), (N[9] && !aw ? " (--awaiting lists them)" : "")
 		if (NPK["deferred"] || NPK["abandoned"]) printf "parked    deferred %d · abandoned %d, with what they hold, off the rows (adr-0009; sp tree <id> shows them)\n", NPK["deferred"], NPK["abandoned"]
 		if (un) printf "unsure    %d relates link%s name%s no doc here (first: %s): an orphan above may be false; sp check --all\n", un, (un == 1 ? "" : "s"), (un == 1 ? "s" : ""), unf
@@ -2457,7 +2516,7 @@ q_frontier() {
 		else if (root == "" && !nd) print "then      no Directions here: /shape, or direct for a product Direction"
 		else print "then      nothing on the frontier: what-next Phase 4 (an observed effect, or a new Direction)"
 	}' </dev/null
-	sort -t '	' -k1,1n -k2,2n -k3,3 "$T/frows" | cut -f4-
+	sort -t '	' -k1,1n -k2,2n -k3,3 -k4,4n "$T/frows" | cut -f5-
 }
 
 # export (task-034, adr-0010): the graph and its derived state as one JSON
@@ -2506,18 +2565,51 @@ q_export() {
 
 # _xref (task-041): the facts another workspace reads about ids here. Internal,
 # sp to sp: ids on stdin, one line each out, never held (as export). Per id:
-# id<TAB>ok<TAB>cid<TAB>state<TAB>tree state<TAB>title, or id<TAB>miss<TAB>why.
+# id<TAB>ok<TAB>cid<TAB>state<TAB>tree state<TAB>title<TAB>rank<TAB>class<TAB>skill<TAB>row text,
+# or id<TAB>miss<TAB>why. rank, class and skill are the row this workspace's
+# frontier gives the id (task-042), empty for none: a block; an open probe on
+# a Task or one of its live Plans, as bottom-up routes it; fclass; a live
+# unimplemented Plan of the Task. The row text is its intent, else its title.
 q_xref() {
 	ledgers
 	awk -F'\t' -v idsf="$STATE/ids" -v ledf="$T/ledgers" -v sizesf="$STATE/sizes" "$AWK_FM$AWK_RESOLVE$AWK_GRAPH"'
+	# The open probe that holds Task p: one whose first relates is p, else one
+	# relating p, else one relating a live Plan of p; the lowest id within each.
+	function xprobe(p,  n, a, i, c, m, b, j, o, os, s, f)  {
+		o = ""; os = 9; n = split(CH[p], a, " ")
+		for (i = 1; i <= n; i++) {
+			c = a[i]; if (c in BY) continue
+			if (R_KP[c] == "plan") { m = split(CH[c], b, " "); for (j = 1; j <= m; j++) if (xopen(b[j]) && (2 < os || 2 == os && cid(b[j]) < o)) { o = cid(b[j]); os = 2 } }
+			if (xopen(c)) { split(RL[c], f, " "); s = (f[1] == cid(p)) ? 0 : 1; if (s < os || s == os && cid(c) < o) { o = cid(c); os = s } }
+		}
+		return o
+	}
+	function xopen(c,  st) { if (R_KP[c] != "probe" || (c in BY)) return 0; st = R_ST[c]; gsub(/["\047]/, "", st); return st == "open" }
+	# The live unimplemented Plan of Task p, the lowest id first.
+	function xplan(p,  n, a, i, o) {
+		o = ""; n = split(CH[p], a, " ")
+		for (i = 1; i <= n; i++) if (R_KP[a[i]] == "plan" && !(a[i] in BY) && !(a[i] in PI) && (o == "" || cid(a[i]) < o)) o = cid(a[i])
+		return o
+	}
+	function xrowof(q,  c, F, o) {
+		if ((q in BY) || (q in OFF)) return ""
+		if (q in BL) return 0 SUBSEP "blocked" SUBSEP "the operator: bottom-up, then sp ledger unblocked"
+		if (R_KP[q] == "task" && !((q in LED) && LED[q] ~ /^done /) && (o = xprobe(q)) != "") return 1 SUBSEP "resume " o SUBSEP "bottom-up"
+		if ((c = fclass(q)) != "") { split(c, F, SUBSEP); return F[1] SUBSEP F[3] SUBSEP F[4] }
+		if (R_KP[q] == "task" && (o = xplan(q)) != "") return 8 SUBSEP o " unimplemented" SUBSEP "/implement"
+		return ""
+	}
 	BEGIN {
-		graph_load(idsf, ledf, sizesf); g_state()
+		graph_load(idsf, ledf, sizesf); g_state(); g_park()
 		while ((getline r < "-") > 0) {
 			if (r == "") continue
 			q = rs(r, "")
 			if (q == "") { printf "%s\tmiss\t%s\n", r, (RS_C > 1 ? r " is ambiguous (" RS_LIST ")" : r " names no doc: " rs_miss(r)); continue }
 			t = TI[q]; gsub(/\t/, " ", t)
-			printf "%s\tok\t%s\t%s\t%s\t%s\n", r, cid(q), ((q in GS) ? GS[q] : "todo"), tstate(q), t
+			x = (q in IN) ? IN[q] : t; gsub(/\t/, " ", x)
+			split("", F); if ((c = xrowof(q)) != "") split(c, F, SUBSEP)
+			if (c != "" && (q in RQ)) F[2] = "requested · " F[2]
+			printf "%s\tok\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r, cid(q), ((q in GS) ? GS[q] : "todo"), tstate(q), t, F[1], F[2], F[3], x
 		}
 	}'
 }

@@ -2006,6 +2006,62 @@ xws_tests() {
 }
 xws_tests
 
+# 47. A hub frontier lists its Epics' open sibling Tasks (task-042, adr-0015
+# amendment 2026-12-03): a hub and two sibling workspaces, s1 and s2.
+hub_tests() {
+	echo "== hub frontier"
+	H=$TMP/hub
+	rm -rf "$H"; mkdir -p "$H/hub" "$H/s1" "$H/s2"
+	for w in hub s1 s2; do git -C "$H/$w" init -q; done
+	hd() { mkfile "$1"; }
+	tk() { # tk <file> <id> <relates>
+		printf -- '---\nid: %s\ntitle: "%s"\ncreated: 2026-12-03\nintent: %s intent.\nrelates: [%s]\n---\n' "$2" "$2" "$2" "$3" | hd "$1"
+	}
+	printf -- '---\nid: direction-001\ntitle: "D"\ncreated: 2026-12-03\nintent: D.\nrelates: []\n---\n' | hd "$H/hub/docs/directions/001-d.md"
+	printf -- '---\nid: epic-001\ntitle: "E1"\ncreated: 2026-12-03\nintent: E one.\nrelates: [direction-001]\n---\n\n## Tasks\n\n| Task | Repo | Depends on |\n|---|---|---|\n| s1:adr-0001 | s1 | — |\n| s1:task-001 | s1 | — |\n| s1:task-002 | s1 | s1:task-001 |\n| s2:task-001 | s2 | s1:task-004, task-005 |\n\n## Amendment, 2026-12-03: one more\n\n| Task | Repo | Depends on |\n|---|---|---|\n| s1:task-003 | s1 | — |\n\n## Amendment, 2026-12-03: not a manifest\n\n| id | Task |\n|---|---|\n| s1:task-009 | x |\n\n## Amendment, 2026-12-03: task-002 waits on nothing now\n\n| Task | Depends on (replaces) |\n|---|---|\n| s1:task-002 | — |\n' | hd "$H/hub/docs/epics/001-e.md"
+	printf -- '---\nid: epic-002\ntitle: "E2"\ncreated: 2026-12-03\nintent: E two.\nrelates: [direction-001]\n---\n\n## Tasks\n\n| Task | Repo | Depends on |\n|---|---|---|\n| s1:task-001 | s1 | — |\n| s1:task-006 | s1 | — |\n| s1:task-004 | s1 | — |\n' | hd "$H/hub/docs/epics/002-e.md"
+	tk "$H/hub/docs/tasks/005-h.md" task-005 direction-001
+	printf '%s\n' "- task-005 — implemented 2026-12-02 — evidence: built" | hd "$H/hub/docs/tasks/LEDGER.md"
+	printf -- '---\nid: adr-0001\ntitle: "A"\ncreated: 2026-12-03\nrelates: []\n---\n' | hd "$H/s1/docs/adr/0001-a.md"
+	tk "$H/s1/docs/tasks/001-a.md" task-001 hub:epic-001
+	tk "$H/s1/docs/tasks/002-b.md" task-002 hub:epic-001
+	tk "$H/s1/docs/tasks/003-c.md" task-003 hub:epic-001
+	tk "$H/s1/docs/tasks/004-d.md" task-004 hub:epic-002
+	tk "$H/s1/docs/tasks/006-f.md" task-006 hub:epic-002
+	tk "$H/s1/docs/tasks/009-x.md" task-009 hub:epic-001
+	tk "$H/s1/docs/plans/001-p.md" plan-001 task-003
+	printf '%s\n' "- task-004 — implemented 2026-12-02 — evidence: built" "- task-006 — done 2026-12-02 — effect: seen" | hd "$H/s1/docs/tasks/LEDGER.md"
+	tk "$H/s2/docs/tasks/001-a.md" task-001 hub:epic-001
+	tk "$H/s2/docs/tasks/002-b.md" task-002 hub:epic-001
+	printf -- '---\nid: probe-2026-12-03-other\ntitle: "o"\ncreated: 2026-12-03\nstatus: open\nrelates:\n  - task-002\n  - task-001\n---\n' | hd "$H/s2/docs/probes/probe-2026-12-03-other.md"
+	printf -- '---\nid: probe-2026-12-03-work\ntitle: "w"\ncreated: 2026-12-03\nstatus: open\nrelates:\n  - task-001\n---\n' | hd "$H/s2/docs/probes/probe-2026-12-03-work.md"
+	cp -R "$H/s1/docs" "$TMP/s1docs0"
+
+	out=$(cd "$H/hub" && "$SP" frontier)
+	has "47a the summary counts sibling rows" "$out" '^frontier  workspace · 2 rows · epic 2 · sibling 4 · '
+	has "47b an amendment table headed Task is in the count" "$out" '^epic      epic-001  Tasks in s1, s2 (4/4 open) → '
+	hasnt "47c an ADR manifest row is not listed" "$out" 's1:adr-0001'
+	hasnt "47d an amendment table not headed Task is not read" "$out" 's1:task-009'
+	has "47e an unplanned sibling Task: its class there, worked there" "$out" '^task      s1:task-001  unplanned → /plan -C s1 · under epic-001 · task-001 intent.$'
+	has "47f a (replaces) table clears its dependencies" "$out" '^task      s1:task-002  unplanned → /plan -C s1 · under epic-001 · '
+	has "47g an open probe holding it shows as resume, its own probe first" "$out" '^task      s2:task-001  resume probe-2026-12-03-work → bottom-up -C s2 · under epic-001 · '
+	has "47h a built dependency there and here frees it" "$out" '^task      s2:task-001  resume'
+	has "47i an amendment row, its unimplemented Plan" "$out" '^task      s1:task-003  plan-001 unimplemented → /implement -C s1 · under epic-001 · '
+	has "47j manifest order under the Epic" "$(printf '%s\n' "$out" | awk '$1 == "task" { printf "%s ", $2 }')" '^s1:task-001 s1:task-002 s2:task-001 s1:task-003 $'
+	hasnt "47k a Task in two Epics is listed once, under the first" "$(printf '%s\n' "$out" | grep -c 's1:task-001 ')" '^2$'
+	has "47l the rows follow their Epic row; an Epic whose open Tasks are listed or awaiting lists none" "$(printf '%s\n' "$out" | awk '$1 == "epic" || $1 == "task" { printf "%s ", $1 }')" '^epic task task task task epic $'
+	out=$(cd "$H/hub" && "$SP" frontier --awaiting)
+	has "47m an awaiting sibling Task only with --awaiting" "$out" '^task      s1:task-004  awaiting an observed effect → observe -C s1 · under epic-002 · '
+	printf '%s\n' "- task-004 — reopened 2026-12-03 — not built after all" >>"$H/s1/docs/tasks/LEDGER.md"
+	sed 's/| s2:task-001 | s2 | s1:task-004, task-005 |/| s2:task-001 | s2 | s1:task-004, task-005, task-007 |/' "$H/hub/docs/epics/001-e.md" >"$TMP/e1" && cat "$TMP/e1" >"$H/hub/docs/epics/001-e.md"
+	out=$(cd "$H/hub" && "$SP" frontier)
+	has "47n an unbuilt dependency there, and one named nowhere here, wait" "$out" '^task      s2:task-001  waits on s1:task-004, task-007 · resume probe-2026-12-03-work → '
+	has "47o reads wrote nothing there" "$(diff -r "$TMP/s1docs0" "$H/s1/docs" | grep -v 'reopened' | grep -c '^[<>]')" '^0$'
+	has "47p tree lists the amendment row" "$(cd "$H/hub" && "$SP" tree epic-001)" '^  s1:task-003  task-003'
+	has "47q export keeps one workspace (adr-0010)" "$(cd "$H/hub" && "$SP" export epic-001)" '"class":"Tasks in s1, s2"'
+}
+hub_tests
+
 # check-graph.py (conventions -> Batch check): links are judged after every id is known.
 check_graph_tests() {
 	CG=$(cd "$(dirname "$0")/../conventions/scripts" && pwd -P)/check-graph.py

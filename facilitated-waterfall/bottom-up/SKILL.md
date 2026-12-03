@@ -72,10 +72,11 @@ When a probe is due (*When to open a probe*), create it with `sp new probe "<tit
    - an unimplemented Plan goes to `implement`;
    - built work with no ledger line is reconciled (Phase 5's ledger gate).
    When the Task's own open probe holds its in-flight work, resume that probe per *Resuming an open probe*, and carry the Task through it.
-3. **An open probe**, once no Task row is open. Read each probe's **Open questions** for what it still needs (`sp frontier` gives every open probe the same `bottom-up` label):
+3. **A sibling row in a hub** (adr-0015 amendment 2026-12-03). The pointer names a hub: a repo whose own rows are only Epic rows saying `Tasks in <repo>`, with `task <name>:task-NNN` rows under them. Take the first sibling row that waits on nothing, in `sp frontier` order (Epic rows in frontier order, Tasks in manifest order; a row marked `waits on <id>` is passed over). Work it in its owning repo, by the class and skill the row carries: situate and inherit there, open or resume its probe there, and write its ledger lines there. The hub writes only its own Epic lines. Name the hub row and the sibling Task you took in the reply.
+4. **An open probe**, once no Task row is open. Read each probe's **Open questions** for what it still needs (`sp frontier` gives every open probe the same `bottom-up` label):
    - **only an effect wait is open** (built and verified, waiting on real use) → load `observe` and run one evidence pass on that leg (adr-0013 §5). When the pass records the effect or its failure, close the probe with Phase 5 in this session; otherwise go to the next probe;
    - **a workable leg is open** (an Open question to resolve, a plan build to continue, a fix to finish) → resume it per *Resuming an open probe*, in `sp frontier` order.
-4. **A Task awaiting an observed effect** (`sp frontier --awaiting`) → `observe`. This class ranks below every other row (adr-0013 §5).
+5. **A Task awaiting an observed effect** (`sp frontier --awaiting`) → `observe`. This class ranks below every other row (adr-0013 §5).
 
 Name the row you took and why in the reply, including the Task rows you passed over and why.
 
