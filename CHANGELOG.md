@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `sp` read verbs follow a `<name>:<id>` link into the workspace the name resolves to, read-only (task-041, adr-0015 §4).
+  - `trace` continues there, its levels named `<name>:<id>`; a same-tier `<name>:` entry is passed over like a local one.
+  - `check` verifies the target there: found says nothing, missing breaks, a name this machine cannot resolve is drift (`not verified`). Path-form links stay `not followed` drift.
+  - `frontier` reads each `<name>:task-NNN` in an Epic's Tasks table in its own ledger: `Tasks in <repo> (open/all open)`, or `Tasks closed in <repo> (n/n) → sp ledger done here once the Epic effect is seen` once every one is done, abandoned or superseded there.
+  - `tree` lists those manifest Tasks under their Epic, and a root's `<name>:` parent on a `parent` line, with their state there.
+  - `show`, `outline`, `tree`, `trace`, `check` and `frontier` take a `<name>:<id>` root and answer in that workspace.
+  - No verb writes there; `sp export` is unchanged (adr-0010). A workspace with no `<name>:` link resolves nothing and answers byte for byte as before.
 - `sp ledger checked <task-id> "looked at <where>; <what is still missing>"`: an evidence pass that saw neither the effect nor its failure leaves one line in `docs/tasks/LEDGER.md` (adr-0013, task-038).
   - Only a Task awaiting an observed effect takes it; a done, unbuilt or effect-not-achieved Task is refused. A look is not state, and a later `done` or `effect not achieved` wins.
   - `sp frontier --awaiting` routes the class to `observe` (was `sp ledger done once seen in use`) and orders it requested, then never checked, then the oldest look, then id, showing the date on the row. `sp export` adds a `last_checked` field; version stays 1.

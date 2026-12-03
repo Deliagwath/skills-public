@@ -1689,7 +1689,7 @@ EOF
 	hasnt "$mode 30s relates pointing up is not" "$out" 'docs/epics/031-down.md  relates  direction-030'
 	has "$mode 30t missing intent is drift" "$out" '^drift     docs/tasks/002-noint.md  intent  missing'
 	has "$mode 30u another workspace is drift, by path" "$out" '^drift     docs/tasks/044-cross.md  relates  other/docs/tasks/001-x.md names another workspace'
-	has "$mode 30v another workspace is drift, by repo:id" "$out" '^drift     docs/tasks/044-cross.md  relates  orchestrator:probe-x names another workspace'
+	has "$mode 30v a repo:id this machine cannot resolve is drift" "$out" '^drift     docs/tasks/044-cross.md  relates  orchestrator:probe-x not verified: no workspace orchestrator'
 	has "$mode 30w a handbook entry without a Stage" "$out" '^drift     docs/handbook/gotchas.md  entry  "No stage here" has no Stage'
 	hasnt "$mode 30x a full handbook entry is not drift" "$out" '"Refresh races"'
 	hasnt "$mode 30y ledgers are not artifacts" "$out" 'LEDGER.md'
@@ -1823,7 +1823,7 @@ EOF
 	has "$mode 33n relate takes repo:id" "$out" 'relates += side:epic-001 (changed)'
 	cp "$TMP/t0" "$R/docs/tasks/040-clean.md"
 	out=$(cd "$R" && nav show side:epic-001 Goal)
-	has "$mode 33o a read says where to read it" "$out" 'it is in another workspace: read it there'
+	has "$mode 33o a read of repo:id answers there (task-041)" "$out" "^sp show epic-001 · $S "
 
 	# ledger: the line in ADR 0004 format; status only on a probe close.
 	cp "$R/docs/tasks/040-clean.md" "$TMP/t1"
@@ -1937,6 +1937,74 @@ ws_tests() {
 	has "45m the link is written as given" "$(cat "$W/.worktrees/home-b/docs/tasks/001-t.md")" '^relates: \[side:epic-001\]$'
 }
 ws_tests
+
+# Read verbs follow a <name>:<id> link into the workspace it names, read-only
+# (task-041, adr-0015 §4): two fixture workspaces, hub and sib, linked by name.
+xws_tests() {
+	echo "== reads across workspaces"
+	X=$TMP/xws
+	rm -rf "$X"; mkdir -p "$X/hub" "$X/sib"
+	git -C "$X/hub" init -q; git -C "$X/sib" init -q
+	xd() { mkfile "$1"; }
+	printf -- '---\nid: direction-001\ntitle: "D"\ncreated: 2026-12-03\nintent: D one.\nrelates: []\n---\n\n# Direction 001: D\n' | xd "$X/hub/docs/directions/001-d.md"
+	printf -- '---\nid: epic-001\ntitle: "E"\ncreated: 2026-12-03\nintent: E one.\nrelates: [direction-001]\n---\n\n# Epic 001: E\n\n## Tasks\n\nsib:task-009 is cited elsewhere but was never written.\n\n| Task | Repo | Depends on |\n|---|---|---|\n| sib:task-001 | sib | — |\n| sib:task-002 | sib | sib:task-001 |\n\n## Sequencing\n' | xd "$X/hub/docs/epics/001-e.md"
+	printf -- '---\nid: epic-002\ntitle: "E2"\ncreated: 2026-12-03\nintent: E two.\nrelates: [direction-001]\n---\n\n# Epic 002: E2\n\n## Tasks\n\n| Task | Repo | Depends on |\n|---|---|---|\n| nowhere:task-001 | nowhere | — |\n' | xd "$X/hub/docs/epics/002-e.md"
+	printf -- '---\nid: task-005\ntitle: "H5"\ncreated: 2026-12-03\nintent: H five.\nrelates: [direction-001]\n---\n' | xd "$X/hub/docs/tasks/005-h.md"
+	printf -- '---\nid: task-001\ntitle: "T1"\ncreated: 2026-12-03\nintent: T one.\nrelates: [hub:epic-001]\n---\n' | xd "$X/sib/docs/tasks/001-a.md"
+	printf -- '---\nid: task-002\ntitle: "T2"\ncreated: 2026-12-03\nintent: T two.\nrelates: [hub:epic-001]\n---\n' | xd "$X/sib/docs/tasks/002-b.md"
+	printf -- '---\nid: task-003\ntitle: "T3"\ncreated: 2026-12-03\nintent: T three.\nrelates: [hub:task-005, hub:epic-001]\n---\n' | xd "$X/sib/docs/tasks/003-c.md"
+	printf -- '---\nid: task-004\ntitle: "T4"\ncreated: 2026-12-03\nintent: T four.\nrelates: [hub:epic-009]\n---\n' | xd "$X/sib/docs/tasks/004-d.md"
+	printf -- '---\nid: task-006\ntitle: "T6"\ncreated: 2026-12-03\nintent: T six.\nrelates: [nowhere:epic-001]\n---\n' | xd "$X/sib/docs/tasks/006-f.md"
+	printf '%s\n' "- task-001 — done 2026-12-01 — effect: seen in use" "- task-002 — implemented 2026-12-01 — evidence: built" | xd "$X/sib/docs/tasks/LEDGER.md"
+	cp -R "$X/hub/docs" "$TMP/hubdocs0"; cp -R "$X/sib/docs" "$TMP/sibdocs0"
+
+	# trace goes on in the workspace the link names, ids shown with its name.
+	out=$(cd "$X/sib" && "$SP" trace task-001)
+	has "46a trace follows a name link" "$out" '^trace     hub:epic-001: E one.$'
+	has "46b and goes on up there" "$out" '^trace     hub:direction-001: D one.$'
+	hasnt "46c no longer says not followed" "$out" 'not followed'
+	has "46d a same-tier entry there is passed over" "$(cd "$X/sib" && "$SP" trace task-003)" '^trace     hub:epic-001: E one.$'
+	has "46e a missing id there is a broken link, saying where" "$(cd "$X/sib" && "$SP" trace task-004)" '^trace     broken link: hub:epic-009 (in hub, epic-009 names no doc'
+	has "46f a name found nowhere is said, not followed" "$(cd "$X/sib" && "$SP" trace task-006)" '^trace     another workspace: nowhere:epic-001 (not followed: no workspace nowhere'
+	has "46g a link already followed is a cycle" "$(cd "$X/sib" && SP_XSEEN=hub:epic-001 "$SP" trace task-001)" '^trace     cycle at hub:epic-001$'
+
+	# check verifies the target there.
+	out=$(cd "$X/sib" && "$SP" check task-001)
+	has "46h check: a target found there is nothing to report" "$out" '0 breaking · 0 drift'
+	has "46i check: a target missing there breaks" "$(cd "$X/sib" && "$SP" check task-004)" '^break     docs/tasks/004-d.md  relates  hub:epic-009 names no doc: in hub, epic-009 names no doc'
+	has "46j check: a name found nowhere is drift" "$(cd "$X/sib" && "$SP" check task-006)" '^drift     docs/tasks/006-f.md  relates  nowhere:epic-001 not verified: no workspace nowhere'
+	out=$(cd "$X/sib" && "$SP" check)
+	has "46k check of the workspace counts both" "$out" '1 breaking in 1 docs · 1 drift in 1 docs'
+
+	# frontier reads each manifest Task in its owning ledger.
+	out=$(cd "$X/hub" && "$SP" frontier)
+	has "46l frontier: the open count" "$out" '^epic      epic-001  Tasks in sib (1/2 open) → sp -C <repo> frontier; sp ledger done here once seen · E one.$'
+	has "46m frontier: no Task read keeps the class as before" "$out" '^epic      epic-002  Tasks in nowhere → sp -C <repo> frontier; sp ledger done here once seen · E two.$'
+	printf '%s\n' "- task-002 — done 2026-12-02 — effect: seen in use" >>"$X/sib/docs/tasks/LEDGER.md"
+	out=$(cd "$X/hub" && "$SP" frontier)
+	has "46n frontier: all closed there says so" "$out" '^epic      epic-001  Tasks closed in sib (2/2) → sp ledger done here once the Epic effect is seen · E one.$'
+	has "46o frontier: prose in the Tasks section is no row" "$(cd "$X/hub" && "$SP" tree epic-001)" ' · 2 descendants'
+	has "46p export keeps one workspace (adr-0010)" "$(cd "$X/hub" && "$SP" export epic-001)" '"class":"Tasks in sib"'
+
+	# tree shows the Tasks there, and a parent there.
+	out=$(cd "$X/hub" && "$SP" tree epic-001)
+	has "46q tree: a manifest Task with its state there" "$out" '^  sib:task-001  T1  \[done 2026-12-01\]$'
+	has "46r tree: each manifest Task" "$out" '^  sib:task-002  T2  \[done 2026-12-02\]$'
+	has "46s tree: an unread one says why" "$(cd "$X/hub" && "$SP" tree epic-002)" '^  nowhere:task-001  not read: no workspace nowhere'
+	has "46t tree: a parent in another workspace" "$(cd "$X/sib" && "$SP" tree task-001)" '^parent    hub:epic-001  E$'
+
+	# show, outline and the other reads take <name>:<id> and answer there.
+	has "46u show <name>:<id> answers there" "$(cd "$X/sib" && "$SP" show hub:epic-001 Tasks)" '^| sib:task-001 | sib | — |$'
+	has "46v outline <name>:<id> answers there" "$(cd "$X/sib" && "$SP" outline hub:epic-001)" "^sp outline epic-001 · $X/hub "
+	has "46w trace <name>:<id> starts there" "$(cd "$X/sib" && "$SP" trace hub:epic-001)" '^trace     epic-001: E one.$'
+	has "46x a name found nowhere refuses" "$(cd "$X/sib" && "$SP" show nowhere:epic-001 Goal 2>&1)" 'nowhere:epic-001 names no doc: no workspace nowhere'
+
+	# Reads write nothing in either workspace.
+	printf '%s\n' "- task-002 — done 2026-12-02 — effect: seen in use" >>"$TMP/sibdocs0/tasks/LEDGER.md"
+	has "46y nothing written in hub" "$(diff -r "$TMP/hubdocs0" "$X/hub/docs" && echo same)" '^same$'
+	has "46z nothing written in sib" "$(diff -r "$TMP/sibdocs0" "$X/sib/docs" && echo same)" '^same$'
+}
+xws_tests
 
 # check-graph.py (conventions -> Batch check): links are judged after every id is known.
 check_graph_tests() {

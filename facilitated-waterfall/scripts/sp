@@ -248,10 +248,14 @@ sp trace — the intent trace: one intent line per level, up relates to the root
 usage     sp trace <id|path>
           at each level, the first relates entry on a higher tier
           (Plan -> Task -> Epic -> Direction -> Story -> ...); ADRs, probes and
-          same-tier entries are passed over
-reads     frontmatter: relates and intent
+          same-tier entries are passed over. A <name>:<id> parent is followed
+          into the workspace the name resolves to (adr-0015: the map in
+          SP_WORKSPACES, else the checkouts beside this one), its ids shown as
+          <name>:<id>; a path into another workspace is not followed
+reads     frontmatter: relates and intent, here and in a linked workspace
 writes    nothing but sp's state
 example   sp trace task-084
+example   sp trace cross-repo:epic-011
 then      a level with no intent line is a gap to report, never to fill in;
           a broken or ambiguous link: sp check <that doc>
 EOF
@@ -264,9 +268,11 @@ reads     frontmatter of every artifact (yq parses it when present, else awk)
 writes    nothing but sp's state
 output    break  navigation-breaking: missing or unparseable frontmatter, an id not
                  kind-prefixed or shared, a broken or ambiguous link, supersession
-                 edges that disagree
+                 edges that disagree, a <name>:<id> link whose target is missing
+                 in the workspace the name resolves to
           drift  from conventions: status on a Direction/Epic/Task/Plan, downward
-                 relates, a missing intent, a link into another workspace
+                 relates, a missing intent, a <name>:<id> link this machine cannot
+                 resolve (not verified), a path into another workspace
 example   sp check task-084
 example   sp check --all
 then      fix each break line as it says; run it after every write
@@ -277,8 +283,10 @@ sp tree — an artifact's descendants down relates, each with its state
 usage     sp tree <id|path>
           state comes from the ledgers: Plans and Plan-less Tasks implemented,
           done, deferred, abandoned, probes open or closed, supersession; the
-          next free number of each kind closes the answer
-reads     frontmatter and docs/*/LEDGER.md
+          next free number of each kind closes the answer. The <name>:task-NNN
+          rows of an Epic Tasks table list under it, and a <name>:<id> parent of
+          the root on a parent line, each read in its own workspace
+reads     frontmatter and docs/*/LEDGER.md, here and in a linked workspace
 writes    nothing but sp's state
 example   sp tree direction-004
 then      sp show <id> <section> on the descendant you need; sp new for the next one
@@ -317,8 +325,10 @@ sp frontier — the not-done work, in what-next's classes, shallowest stage firs
 usage     sp frontier [<id|path>] [--awaiting]
           resume rows first (open probes, effect not achieved), then childless
           product Directions, unengineered Stories, childless Directions and
-          Epics (an Epic whose Tasks section names repo:task-NNN is broken down
-          there: "Tasks in <repo>", not followed), partly broken down Epics
+          Epics (an Epic whose Tasks table names repo:task-NNN is broken down
+          there: each such Task is read in its own ledger, and the row says
+          "Tasks in <repo> (open/all open)", or "Tasks closed in <repo> (n/n)"
+          once all are done, abandoned or superseded), partly broken down Epics
           (minted Tasks, and (planned) rows still in the manifest), unplanned Tasks,
           unimplemented Plans; one row per artifact, with
           its stage, the skill that closes it and its intent line. Tasks awaiting
@@ -334,7 +344,8 @@ usage     sp frontier [<id|path>] [--awaiting]
           listed first with the question its line carries, until a later
           unblocked line clears it. With an id, only
           that artifact and what sp tree lists under it.
-reads     frontmatter and docs/*/LEDGER.md; a written status: counts only on a probe
+reads     frontmatter and docs/*/LEDGER.md; a written status: counts only on a probe;
+          the ledgers of a workspace an Epic Tasks table names
 writes    nothing but sp's state
 example   sp frontier
 example   sp frontier direction-006 --awaiting
@@ -344,7 +355,8 @@ EOF
 	;;
 	outline) cat <<'EOF'
 sp outline — a doc's shape: frontmatter, headings and item ids, with lines and sizes
-usage     sp outline <id|path>
+usage     sp outline <id|path|name:id>
+          a <name>:<id> is read in the workspace the name resolves to
           item ids are F12, Q3, D1 and the like, leading a list item, a bold
           paragraph or a heading
 reads     the doc (mdq decides which headings are sections, when present)
@@ -355,7 +367,8 @@ EOF
 	;;
 	show) cat <<'EOF'
 sp show — exactly the named sections or items of a doc, as written, with lines
-usage     sp show <id|path> <heading|item id>..
+usage     sp show <id|path|name:id> <heading|item id>..
+          a <name>:<id> is read in the workspace the name resolves to;
           a heading in any case, with its subsections; an item (F3) runs to the
           next item or heading, and F3 never matches F30
 reads     the doc
@@ -539,7 +552,7 @@ if [ "$Q" = help ]; then
 	exit 0
 fi
 case $Q in
-def | docs | module | file | trace | unresolved | search | check | tree | frontier | outline | show | log | export | new | supersede | relate | ledger | migrate)
+def | docs | module | file | trace | unresolved | search | check | tree | frontier | outline | show | log | export | _xref | new | supersede | relate | ledger | migrate)
 	case ${1:-} in help | --help | -h) cmd_help "$Q"; exit 0 ;; esac
 	for a in "$@"; do case $a in help | --help | -h) cmd_help "$Q"; exit 0 ;; esac; done
 	;;
@@ -590,6 +603,7 @@ SEL=
 case $Q in
 def | docs | module | file | trace | check | unresolved | search | tree | frontier | outline | log | export) [ "$NP" -le 1 ] || die "$Q takes one argument" ;;
 migrate) [ "$NP" = 0 ] || die "migrate takes no argument: sp migrate [--apply] [--settle <file>]" ;;
+_xref) [ "$NP" = 0 ] || die "_xref reads ids on stdin" ;;
 show) [ -n "$ARG2" ] || die "show needs a doc and a section: sp show adr-0005 Decision (sp outline lists them)" ;;
 new) [ -n "$ARG2" ] || die 'new needs a kind and a title: sp new task "<title>"' ;;
 supersede) [ -n "$ARG" ] && [ -n "$OF" ] || die "supersede needs both: sp supersede <successor> --of <predecessor>" ;;
@@ -1060,7 +1074,10 @@ BEGIN {
 			for (m = 1; m <= FMC[key]; m++) {
 				v = FM[key, m]; t = rs(v, p, key != "relates")
 				if (t == "" && RS_C > 1) add("break", p, key, v " is ambiguous (" RS_LIST "): use a kind-prefixed id")
-				else if (t == "" && (v ~ /\// && v !~ /^(\.\/)?docs\// || v ~ /^[A-Za-z0-9_.-]+:[^\/]/)) add("drift", p, key, v " names another workspace: not followed")
+				# A <name>:<id> link is verified where the name resolves (task-041),
+				# after this pass; a path into another workspace is not followed.
+				else if (t == "" && v ~ /^[A-Za-z0-9_.-]+:[^\/]/) add("xws", p, key, v)
+				else if (t == "" && v ~ /\// && v !~ /^(\.\/)?docs\//) add("drift", p, key, v " names another workspace: not followed")
 				else if (t == "") add("break", p, key, v " resolves to no doc: fix the id or path")
 				else if (key == "supersedes") { SUPP[p, t] = 1; SUPL[++ns] = p SUBSEP t; SUPT[t] = 1 }
 				else if (key == "superseded-by") { BYP[t, p] = 1; BYL[++nb] = t SUBSEP p }
@@ -1079,7 +1096,7 @@ BEGIN {
 	for (j = 1; j <= nb; j++) { split(BYL[j], a, SUBSEP); if (!((a[1], a[2]) in SUPP)) add("break", a[1], "supersedes", "missing " a[2] ", which names it in superseded-by: run sp supersede " a[1] " --of " a[2]) }
 	for (p in LEG) if (!(p in SUPT)) add("break", p, "superseded-by", "status says superseded, but no edge records it: run sp supersede <successor> --of " p)
 	handbook()
-	for (s = 1; s <= 2; s++) for (j = 1; j <= np; j++) if (PS[j] == (s == 1 ? "break" : "drift") && (only == "" || PP[j] == only)) print PS[j] "\t" PP[j] "\t" PK[j] "\t" PM[j]
+	for (s = 1; s <= 3; s++) for (j = 1; j <= np; j++) if (PS[j] == (s == 1 ? "break" : s == 2 ? "drift" : "xws") && (only == "" || PP[j] == only)) print PS[j] "\t" PP[j] "\t" PK[j] "\t" PM[j]
 	print "#\t" na
 }
 # A handbook entry in the note contract: a Because and a Stage, and a Moment in
@@ -1810,7 +1827,7 @@ q_search() {
 # and probes are never parents, and a same-tier entry (a predecessor) is passed
 # over. A broken or ambiguous entry met first is reported, never followed.
 q_trace() {
-	awk -v start="${REL:-$ARG}" -v idsf="$STATE/ids" -v badf="$STATE/malformed" "$AWK_FM$AWK_RESOLVE"'
+	awk -v start="${REL:-$ARG}" -v pfx="${SP_XPFX:-}" -v idsf="$STATE/ids" -v badf="$STATE/malformed" "$AWK_FM$AWK_RESOLVE"'
 	function higher(list, t,  n, c, i) { n = split(list, c, " "); for (i = 1; i <= n; i++) if (tier(kindof(c[i])) > t) return 1; return 0 }
 	function say(ref, anchor) {
 		if (RS_C > 1) out(sprintf("trace     ambiguous link: %s%s (%s)", ref, anchor, RS_LIST))
@@ -1841,17 +1858,25 @@ q_trace() {
 			id = FMS["id"]; title = FMS["title"]; intent = FMS["intent"]
 			gsub(/^["\047]|["\047]$/, "", id); gsub(/^["\047]|["\047]$/, "", title); gsub(/^["\047]|["\047]$/, "", intent)
 			if (id == "") id = cur
+			id = pfx id
 			if (intent != "") out(sprintf("trace     %s%s: %s", id, anchor, intent))
 			else out(sprintf("trace     %s%s: no intent line%s", id, anchor, (title != "" ? " · (title) " title : "")))
 			n = FMC["relates"]; for (i = 1; i <= n; i++) rel[i] = FM["relates", i]
 			next_ref = ""; t = tier(kindof(cur))
 			for (i = 1; i <= n; i++) {
 				v = rel[i]
-				# A doc in another workspace is not followed (as sp check says), and
-				# a probe or ADR there is no parent either; neither is broken.
+				# A doc in another workspace: a probe or ADR there is no parent, nor
+				# is a <name>:<id> of a kind on this tier or below; neither is broken.
+				# The first <name>:<id> above is followed there (task-041); a path
+				# is not followed.
 				ow = (v ~ /\// && v !~ /^(\.\/)?docs\// || v ~ /^[A-Za-z0-9_.-]+:[^\/]/)
 				x = v; if (ow) sub(/^[A-Za-z0-9_.-]+:/, "", x)
 				if (x ~ /(^|\/)adr[\/-]/ || x ~ /(^|\/)probes\// || x ~ /^probe-/) continue
+				if (ow && v ~ /^[A-Za-z0-9_.-]+:[^\/]/) {
+					xk = x; sub(/-[0-9][^-]*$/, "", xk)
+					if (xk ~ /^(plan|task|epic|direction|story|product-epic|product-direction)$/ && tier(xk) <= t) continue
+					O[++no] = "@xws\t" v; exit
+				}
 				if (ow) { out(sprintf("trace     another workspace: %s (not followed)", v)); exit }
 				w = v; sub(/#.*$/, "", w)
 				p = rs(w, cur)
@@ -1864,7 +1889,28 @@ q_trace() {
 			if (next_ref == "") exit
 			ref = next_ref; from = cur
 		}
-	}'
+	}' >"$T/tr"
+	x=$(sed -n 's/^@xws	//p' "$T/tr")
+	sed '/^@xws	/d' "$T/tr"
+	[ -z "$x" ] || xtrace "$x"
+}
+# xtrace <name>:<id>: the trace goes on in the workspace the name resolves to,
+# read-only (task-041), its ids shown with the name. SP_XSEEN holds the links
+# already followed in this call: a repeat is a cycle, and 8 is the depth.
+xtrace() {
+	xr=${1%%#*} xn=${1%%:*}
+	case " ${SP_XSEEN:-} " in *" $xr "*) echo "trace     cycle at $xr"; return 0 ;; esac
+	set -- ${SP_XSEEN:-}
+	[ $# -lt 8 ] || { echo "trace     another workspace: $xr (not followed: 8 workspaces deep)"; return 0; }
+	if ! wsr=$(ws_resolve "$xn"); then
+		echo "trace     another workspace: $xr (not followed: $(sed -n '1s/^sp: //p' "$T/wsr"))"
+		return 0
+	fi
+	if SP_LOG= SP_XSEEN="${SP_XSEEN:-} $xr" SP_XPFX="$xn:" "$SELF" -C "$wsr" trace "${xr#*:}" >"$T/xt" 2>"$T/xte"; then
+		sed 1d "$T/xt"
+	else
+		echo "trace     broken link: $xr (in $xn, $(sed -n '1s/^sp: //p' "$T/xte"))"
+	fi
 }
 
 # check [<id|path>]: every artifact (docs in a kind directory, not a ledger),
@@ -1895,6 +1941,26 @@ q_check() {
 			done >"$T/yq"
 	fi
 	awk -F'\t' -v idsf="$STATE/ids" -v yqf="$T/yq" -v only="$only" "$AWK_FM$AWK_RESOLVE$AWK_CHECK" </dev/null >"$T/chk"
+	# <name>:<id> links (xws records), read where each name resolves: a target
+	# found there says nothing; one missing there breaks; a name this machine
+	# cannot resolve is drift, as nothing shows the link broken (adr-0015 §3).
+	if grep -q '^xws	' "$T/chk"; then
+		awk -F'\t' '$1 == "xws" { print $4 }' "$T/chk" | sort -u >"$T/xrefs"
+		xws_facts "$T/xrefs" "$T/xf"
+		awk -F'\t' -v xff="$T/xf" '
+			BEGIN { while ((getline l < xff) > 0) { split(l, a, "\t"); XS[a[1]] = a[2]; XW[a[1]] = a[3] } }
+			$1 == "#" { tail = $0; next }
+			$1 != "xws" { if ($1 == "break") B[++nb] = $0; else D[++nd] = $0; next }
+			{
+				r = $4; n = r; sub(/:.*/, "", n); st = (r in XS) ? XS[r] : "err"
+				if (st == "ok") next
+				if (st == "miss") B[++nb] = "break\t" $2 "\t" $3 "\t" r " names no doc: in " n ", " XW[r]
+				else if (st == "nows") D[++nd] = "drift\t" $2 "\t" $3 "\t" r " not verified: " XW[r]
+				else D[++nd] = "drift\t" $2 "\t" $3 "\t" r " not verified: in " n ", " XW[r]
+			}
+			END { for (i = 1; i <= nb; i++) print B[i]; for (i = 1; i <= nd; i++) print D[i]; print tail }' "$T/chk" >"$T/chk2"
+		mv "$T/chk2" "$T/chk"
+	fi
 	awk -F'\t' -v only="$only" '
 		$1 == "#" { na = $2; next }
 		{ n[$1]++; d[$1, $2] = 1; k[$1, $3]++; if (!(($1, $3) in ko)) { ko[$1, $3] = 1; ks[$1] = ks[$1] (ks[$1] != "" ? " · " : "") $3 }; L[++nl] = $0 }
@@ -2040,6 +2106,35 @@ q_show() {
 # Plans per Task; NX and W the highest number per kind; SZ sizes. A relates item
 # that names no doc here (another workspace aside) counts in UN[path], its
 # first in UNF[path]; each candidate of an ambiguous one is in AMB.
+# xws_manifest [<root>] (task-041): the <name>:task-NNN in the first cell of
+# each table row of every Epic Tasks manifest (its Task column; prose and the
+# Depends-on column aside), "<epic path><TAB><name>:task-NNN" in manifest
+# order, in $T/xman; with a root, also its own <name>:
+# parents above (ADRs and probes aside), "<TAB><name>:<id>". Their facts land
+# in $T/xf. Nothing named: both files empty, no name resolved (adr-0015 §5).
+xws_manifest() {
+	: >"$T/xman"; : >"$T/xf"
+	for xe in docs/epics/*.md; do
+		[ -f "$xe" ] && [ "$xe" != docs/epics/LEDGER.md ] || continue
+		awk '/^## / { s = ($0 ~ /^## Tasks/); next }
+			s && /^[ \t]*\|/ { l = $0; sub(/^[ \t]*\|/, "", l); sub(/\|.*$/, "", l)
+				while (match(l, /[A-Za-z0-9_.-]+:task-[0-9]+/)) { r = substr(l, RSTART, RLENGTH); if (!(r in seen)) { seen[r] = 1; print FILENAME "\t" r }; l = substr(l, RSTART + RLENGTH) } }' "$xe"
+	done >"$T/xman"
+	if [ -n "${1:-}" ]; then
+		awk -v root="$1" "$AWK_FM"'BEGIN {
+			if (!fm_read(root)) exit
+			for (j = 1; j <= FMC["relates"]; j++) {
+				v = FM["relates", j]; if (v !~ /^[A-Za-z0-9_.-]+:[^\/]/) continue
+				x = v; sub(/^[^:]*:/, "", x); sub(/#.*$/, "", x)
+				if (x ~ /^(adr|probe)-/) continue
+				print "\t" substr(v, 1, index(v, ":")) x
+			}
+		}' </dev/null >>"$T/xman"
+	fi
+	[ -s "$T/xman" ] || return 0
+	cut -f2 "$T/xman" | sort -u >"$T/xrefs"
+	xws_facts "$T/xrefs" "$T/xf"
+}
 ledgers() {
 	for l in docs/directions/LEDGER.md docs/epics/LEDGER.md docs/plans/LEDGER.md docs/tasks/LEDGER.md docs/probes/LEDGER.md docs/product/probes/LEDGER.md; do
 		[ -f "$l" ] && awk -v l="$l" '{ print l "\t" $0 }' "$l"
@@ -2097,6 +2192,46 @@ function graph_load(idsf, ledf, sizesf,  i, p, k, t, j, q, v, n, c, x, l, a, w, 
 		if (x ~ / — implemented /) PI[q] = 1
 	}
 	for (pq in PL) { split(pq, a, SUBSEP); if (a[1] in PI) NPI[a[2]]++ }
+}
+# The state tree shows on a row: the latest ledger line, Plan counts, a probe
+# status, and the successor. _xref hands it to a tree in another workspace.
+function tstate(p,  k, s) {
+	k = R_KP[p]; s = ""
+	# A reopened artifact shows its derived state, as if never parked (adr-0009).
+	if ((p in LED) && LED[p] !~ /^reopened /) s = LED[p]
+	else if (k == "task" && NPL[p] && NPL[p] == NPI[p]) s = "implemented (" NPI[p] "/" NPL[p] " plans)"
+	else if (k == "task" && NPL[p]) s = NPI[p] + 0 "/" NPL[p] " plans implemented"
+	if (k == "probe" && R_ST[p] != "") s = R_ST[p]
+	if (p in BY) s = s (s != "" ? " · " : "") "superseded by " BY[p]
+	return s
+}
+# The facts read in other workspaces (task-041): XM the manifest refs of each
+# Epic, XP the parents of the root, and per ref XS ok|miss|nows|err, XG its
+# one-word state, XTS its tree state, XT its title or the reason it is unread.
+function g_xload(xmanf, xff,  l, a) {
+	if (xmanf == "") return
+	while ((getline l < xmanf) > 0) { split(l, a, "\t"); if (a[1] == "") XP[++nxp] = a[2]; else XM[a[1]] = XM[a[1]] " " a[2] }
+	while ((getline l < xff) > 0) { split(l, a, "\t"); XS[a[1]] = a[2]; if (a[2] == "ok") { XG[a[1]] = a[4]; XTS[a[1]] = a[5]; XT[a[1]] = a[6] } else XT[a[1]] = a[3] }
+}
+# The frontier class of Epic p, whose manifest names Tasks in the repos o:
+# closed when every one was read and is done, abandoned or superseded there
+# (XCLOSED set), else the open count, naming the repos of its Task column;
+# as before when none could be read.
+function xclass(p, o,  n, a, i, r, nr, nc, nu, w, sw) {
+	XCLOSED = 0
+	if (!(p in XM)) return "Tasks in " o
+	n = split(XM[p], a, " "); nr = 0; nc = 0; nu = 0; w = ""
+	for (i = 1; i <= n; i++) {
+		r = a[i]; sub(/:.*/, "", r); if (!(r in sw)) { sw[r] = 1; w = w (w != "" ? ", " : "") r }
+	}
+	for (i = 1; i <= n; i++) {
+		r = a[i]
+		if (!(r in XS) || XS[r] != "ok") { nu++; continue }
+		nr++; if (XG[r] ~ /^(done|abandoned|superseded)$/) nc++
+	}
+	if (!nr) return "Tasks in " o
+	if (!nu && nc == n) { XCLOSED = 1; return "Tasks closed in " w " (" nc "/" n ")" }
+	return "Tasks in " w " (" nr - nc "/" n " open" (nu ? ", " nu " unread" : "") ")"
 }
 # A row names a doc as sp resolves it: a file with no number (plans/x.md
 # with id: plan-118) by its own id, else its path; never plan-NNN.
@@ -2172,7 +2307,7 @@ function fclass(p,  k, st, led, n, o) {
 		# Minted somewhere, with (planned) rows still in its manifest (task-035).
 		if (UNMINTED && (n || o != "")) return 6 SUBSEP "epic" SUBSEP "partly broken down" SUBSEP "/breakdown"
 		if (n) return ""
-		if (o != "") return 6 SUBSEP "epic" SUBSEP "Tasks in " o SUBSEP "sp -C <repo> frontier; sp ledger done here once seen"
+		if (o != "") { o = xclass(p, o); return 6 SUBSEP "epic" SUBSEP o SUBSEP (XCLOSED ? "sp ledger done here once the Epic effect is seen" : "sp -C <repo> frontier; sp ledger done here once seen") }
 		return 6 SUBSEP "epic" SUBSEP "childless" SUBSEP "/breakdown"
 	}
 	if (k == "task") {
@@ -2225,19 +2360,11 @@ function g_up(p,  n, a, i, q) {
 # of each kind. A same-tier or downward relates is not a child.
 q_tree() {
 	f=$(doc_of "$ARG")
+	xws_manifest "$f"
 	ledgers
-	awk -F'\t' -v root="$f" -v idsf="$STATE/ids" -v ledf="$T/ledgers" -v sizesf="$STATE/sizes" "$AWK_FM$AWK_RESOLVE$AWK_GRAPH"'
+	awk -F'\t' -v root="$f" -v xmanf="$T/xman" -v xff="$T/xf" -v idsf="$STATE/ids" -v ledf="$T/ledgers" -v sizesf="$STATE/sizes" "$AWK_FM$AWK_RESOLVE$AWK_GRAPH"'
 	function tok(b) { return int(b / 4 + 0.5) }
-	function state(p,  k, st, s) {
-		k = R_KP[p]; s = ""
-		# A reopened artifact shows its derived state, as if never parked (adr-0009).
-		if ((p in LED) && LED[p] !~ /^reopened /) s = LED[p]
-		else if (k == "task" && NPL[p] && NPL[p] == NPI[p]) s = "implemented (" NPI[p] "/" NPL[p] " plans)"
-		else if (k == "task" && NPL[p]) s = NPI[p] + 0 "/" NPL[p] " plans implemented"
-		if (k == "probe" && R_ST[p] != "") s = R_ST[p]
-		if (p in BY) s = s (s != "" ? " · " : "") "superseded by " BY[p]
-		return s
-	}
+	function state(p) { return tstate(p) }
 	# Children in order: the structure (Epics, Tasks, Plans, Stories) first,
 	# then ADRs, then probes. ADRs and probes are leaves: what relates to them
 	# is working memory, not structure.
@@ -2250,10 +2377,13 @@ q_tree() {
 			out(sprintf("%s%s  %s%s", substr("                    ", 1, 2 * d), canon(c), TI[c], (state(c) != "" ? "  [" state(c) "]" : "")))
 			if (d < 6 && R_KP[c] != "adr" && R_KP[c] != "probe") walk(c, d + 1)
 		}
+		# The Tasks its manifest names in other workspaces, read there (task-041).
+		if (p in XM) { n = split(XM[p], a, " "); for (i = 1; i <= n; i++) { nd++; out(sprintf("%s%s", substr("                    ", 1, 2 * d), xrow(a[i]))) } }
 	}
+	function xrow(r) { return XS[r] == "ok" ? r "  " XT[r] (XTS[r] != "" ? "  [" XTS[r] "]" : "") : r "  not read: " XT[r] }
 	function out(l) { O[++no] = l }
 	BEGIN {
-		graph_load(idsf, ledf, sizesf)
+		graph_load(idsf, ledf, sizesf); g_xload(xmanf, xff)
 		SEEN[root] = 1
 		walk(root, 1)
 		printf "tree      %s  %s  · %d descendants%s\n", canon(root), root, nd, (state(root) != "" ? "  [" state(root) "]" : "")
@@ -2263,6 +2393,7 @@ q_tree() {
 		split("direction epic task plan adr product-direction product-epic story", K, " ")
 		for (i = 1; i <= 8; i++) if (K[i] in NX) nx = nx (nx != "" ? " · " : "") sprintf("%s-%0" W[K[i]] "d", K[i], NX[K[i]] + 1)
 		print "next      " (nx != "" ? nx : "none numbered yet")
+		for (i = 1; i <= nxp; i++) print "parent    " xrow(XP[i])
 		for (i = 1; i <= no; i++) print O[i]
 	}' </dev/null
 }
@@ -2277,9 +2408,10 @@ q_tree() {
 q_frontier() {
 	f=
 	[ -z "$ARG" ] || f=$(doc_of "$ARG")
+	xws_manifest
 	ledgers
 	: >"$T/frows"
-	awk -F'\t' -v root="$f" -v aw="$AWAITING" -v rowsf="$T/frows" -v idsf="$STATE/ids" -v ledf="$T/ledgers" -v sizesf="$STATE/sizes" "$AWK_FM$AWK_RESOLVE$AWK_GRAPH"'
+	awk -F'\t' -v root="$f" -v xmanf="$T/xman" -v xff="$T/xf" -v aw="$AWAITING" -v rowsf="$T/frows" -v idsf="$STATE/ids" -v ledf="$T/ledgers" -v sizesf="$STATE/sizes" "$AWK_FM$AWK_RESOLVE$AWK_GRAPH"'
 	function row(r, stage, p, cls, skill,  t, q, o, ck) {
 		t = (p in IN) ? IN[p] : "no intent line" (R_KP[p] == "probe" ? " (title: " TI[p] ")" : "")
 		# A blocked row carries its question, the text after "blocked DATE — ".
@@ -2296,7 +2428,7 @@ q_frontier() {
 		N[r]++; if (!q && r < 9) NRQ++
 	}
 	BEGIN {
-		graph_load(idsf, ledf, sizesf)
+		graph_load(idsf, ledf, sizesf); g_xload(xmanf, xff)
 		if (root != "") g_sub(root)
 		g_park()
 		for (i = 1; i <= rs_n; i++) {
@@ -2370,6 +2502,24 @@ q_export() {
 		}
 		print "\n]}"
 	}' </dev/null
+}
+
+# _xref (task-041): the facts another workspace reads about ids here. Internal,
+# sp to sp: ids on stdin, one line each out, never held (as export). Per id:
+# id<TAB>ok<TAB>cid<TAB>state<TAB>tree state<TAB>title, or id<TAB>miss<TAB>why.
+q_xref() {
+	ledgers
+	awk -F'\t' -v idsf="$STATE/ids" -v ledf="$T/ledgers" -v sizesf="$STATE/sizes" "$AWK_FM$AWK_RESOLVE$AWK_GRAPH"'
+	BEGIN {
+		graph_load(idsf, ledf, sizesf); g_state()
+		while ((getline r < "-") > 0) {
+			if (r == "") continue
+			q = rs(r, "")
+			if (q == "") { printf "%s\tmiss\t%s\n", r, (RS_C > 1 ? r " is ambiguous (" RS_LIST ")" : r " names no doc: " rs_miss(r)); continue }
+			t = TI[q]; gsub(/\t/, " ", t)
+			printf "%s\tok\t%s\t%s\t%s\t%s\n", r, cid(q), ((q in GS) ? GS[q] : "todo"), tstate(q), t
+		}
+	}'
 }
 
 # The one frontmatter writer (Task 024). Input: one doc. -v op=add puts val in
@@ -2534,12 +2684,19 @@ ws_resolve() {
 	home=$(cd "$home" && pwd -P)
 	scan=${home%/*}
 	[ -n "$scan" ] || scan=/
+	# One scan per call: every checkout beside this one, "<name> <main>", kept
+	# in $T for the next name this call resolves (task-041 reads many).
+	if [ ! -f "$T/wsscan" ]; then
+		for d in "$scan"/*/; do
+			d=${d%/}
+			[ -e "$d/.git" ] && [ -d "$d/docs" ] || continue
+			m=$(ws_main "$d") || continue
+			printf '%s %s\n' "$(ws_name "$m")" "$m"
+		done >"$T/wsscan.$$" && mv "$T/wsscan.$$" "$T/wsscan"
+	fi
 	hit= hits=
-	for d in "$scan"/*/; do
-		d=${d%/}
-		[ -e "$d/.git" ] && [ -d "$d/docs" ] || continue
-		m=$(ws_main "$d") || continue
-		[ "$(ws_name "$m")" = "$n" ] || continue
+	while IFS=' ' read -r nm m; do
+		[ "$nm" = "$n" ] || continue
 		case " $hits " in *" $m "*) continue ;; esac
 		hits="$hits $m"
 		[ -z "$hit" ] || {
@@ -2547,7 +2704,7 @@ ws_resolve() {
 			return 1
 		}
 		hit=$m
-	done
+	done <"$T/wsscan"
 	[ -n "$hit" ] || {
 		echo "sp: no workspace $n with a docs/ in $scan, and no entry for it in $map" >"$T/wsr"
 		return 1
@@ -2560,6 +2717,36 @@ ws_resolve() {
 }
 
 # Today, or SP_TODAY (fixtures pin it).
+# xws_facts <refs> <out> (task-041, adr-0015 §4): the facts on <name>:<id>
+# links (one per line in refs) read in the workspace each name resolves to.
+# Each name resolves once; each workspace answers one _xref call, all of them
+# in parallel. out: <name>:<id><TAB>ok|miss|nows|err<TAB>... (q_xref), where
+# nows and err carry the reason. Called only on a <name>: link (§5).
+xws_facts() {
+	: >"$2"
+	awk '{ i = index($0, ":"); if (i > 1) print substr($0, 1, i - 1) }' "$1" | sort -u >"$T/xnames"
+	: >"$T/xdone"
+	while IFS= read -r n; do
+		awk -v n="$n" 'index($0, n ":") == 1 { print substr($0, length(n) + 2) }' "$1" | sort -u >"$T/xq.$n"
+		if wsr=$(ws_resolve "$n"); then
+			(SP_LOG= SP_XPFX= "$SELF" -C "$wsr" _xref <"$T/xq.$n" >"$T/xa.$n" 2>"$T/xe.$n" || echo "$?" >"$T/xst.$n") &
+			printf '%s\n' "$n" >>"$T/xdone"
+		else
+			why=$(sed -n '1s/^sp: //p' "$T/wsr")
+			awk -v n="$n" -v w="$why" '{ print n ":" $0 "\tnows\t" w }' "$T/xq.$n" >>"$2"
+		fi
+	done <"$T/xnames"
+	wait
+	while IFS= read -r n; do
+		if [ -f "$T/xst.$n" ]; then
+			why=$(sed -n '1s/^sp: //p' "$T/xe.$n")
+			awk -v n="$n" -v w="${why:-sp failed there}" '{ print n ":" $0 "\terr\t" w }' "$T/xq.$n" >>"$2"
+		else
+			awk -v n="$n" '{ print n ":" $0 }' "$T/xa.$n" >>"$2"
+		fi
+	done <"$T/xdone"
+}
+
 today() { echo "${SP_TODAY:-$(date +%Y-%m-%d)}"; }
 
 # The lock that makes number allocation atomic: a directory, taken with mkdir.
@@ -3077,6 +3264,36 @@ q_migrate() {
 # Built in a file and printed only on success, so a failure leaves stdout empty
 # and says what to do on stderr.
 
+# A root named <name>:<id> is read where the name resolves (task-041, adr-0015
+# §4): the same verb runs there, read-only, with the same flags and selectors.
+case $Q:${ARG:-} in
+trace:?* | tree:?* | check:?* | frontier:?* | outline:?* | show:?*)
+	case $ARG in
+	[A-Za-z0-9_.-]*:[!/]*)
+		if [ -z "$TABS" ] && [ "${ARG%%:*}" = "$(printf '%s' "${ARG%%:*}" | tr -cd 'A-Za-z0-9_.-')" ]; then
+			xn=${ARG%%:*} xid=${ARG#*:}
+			wsr=$(ws_resolve "$xn") || die "$ARG names no doc: $(sed -n '1s/^sp: //p' "$T/wsr")"
+			set -- "$Q" "$xid"
+			if [ "$Q" = show ]; then
+				while IFS= read -r sel; do set -- "$@" "$sel"; done <<EOF_SELS
+$SELS
+EOF_SELS
+			fi
+			[ "$ALL" = 0 ] || set -- "$@" --all
+			[ "$AWAITING" = 0 ] || set -- "$@" --awaiting
+			[ -z "$BUDGET" ] || set -- --budget "$BUDGET" "$@"
+			rm -rf "$T"
+			exec "$SELF" -C "$wsr" --role "$ROLE" "$@"
+		fi
+		;;
+	esac
+	;;
+esac
+
+if [ "$Q" = _xref ]; then
+	q_xref
+	exit 0
+fi
 if [ "$Q" = export ]; then
 	set +e
 	(set -e; q_export) >"$T/export"
