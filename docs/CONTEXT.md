@@ -87,6 +87,10 @@ Glossary for this repo. Terms only — no implementation detail.
 - **Workspace** — the unit that accumulates knowledge: one repo and its `docs/`.
   The analogue of an OpenRig *seat*. A session is its *occupant*: it inherits what
   the workspace knows, and deposits what it learned.
+- **Workspace name** — what the `<name>` in a `<name>:<id>` link identifies: a repo,
+  not a path. It is declared in `docs/.workspace`, or else it is the basename of the main
+  worktree. Each machine resolves it to one checkout, through `~/.config/sp/workspaces` or a
+  scan of the folder that holds the repos (adr-0015).
 - **Maturity stage** — how settled a knowledge entry is, from a fixed vocabulary.
   Distinct from freshness (`unverified` / `stale`), which says whether the entry is
   still true.
