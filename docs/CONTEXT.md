@@ -91,6 +91,10 @@ Glossary for this repo. Terms only — no implementation detail.
   not a path. It is declared in `docs/.workspace`, or else it is the basename of the main
   worktree. Each machine resolves it to one checkout, through `~/.config/sp/workspaces` or a
   scan of the folder that holds the repos (adr-0015).
+- **Hub** — a workspace whose Epics' Tasks manifests name Tasks minted in other workspaces
+  (`<name>:task-NNN`), so its frontier hands over work that is done in those workspaces. cross-repo
+  is one. A hub writes only its own lines; a sibling Task is worked in its owning repo (adr-0015,
+  amendment 2026-12-03).
 - **Maturity stage** — how settled a knowledge entry is, from a fixed vocabulary.
   Distinct from freshness (`unverified` / `stale`), which says whether the entry is
   still true.
