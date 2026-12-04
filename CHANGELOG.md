@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `sp ledger deferred|abandoned|reopened` take a Plan, in `docs/plans/LEDGER.md` (adr-0009 amendment 2026-12-04). A parked Plan is no live Plan: a Task it relates to can take a Plan-less `implemented` line, derives its state from its other Plans, and is not lifted to in-progress by it. The refusal for a Task with live Plans names them and points to `sp ledger abandoned <plan>` for one that will not be built.
 - `sp` read verbs follow a `<name>:<id>` link into the workspace the name resolves to, read-only (task-041, adr-0015 §4).
   - `trace` continues there, its levels named `<name>:<id>`; a same-tier `<name>:` entry is passed over like a local one.
   - `check` verifies the target there: found says nothing, missing breaks, a name this machine cannot resolve is drift (`not verified`). Path-form links stay `not followed` drift.

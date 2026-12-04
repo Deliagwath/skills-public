@@ -1050,10 +1050,10 @@ frontier_tests() {
 	has "$mode 40c it awaits an observed effect" "$out" '^awaiting  task-001  awaiting an observed effect'
 	has "$mode 40d tree shows it" "$(cd "$FR" && nav tree task-001)" '^tree      task-001 .*\[implemented 2026-10-09\]$'
 	out=$(cd "$FR" && nav ledger implemented task-002 "x")
-	has "$mode 40e a Task with a live Plan refuses" "$out" 'task-002 has 1 live Plan(s): record each Plan instead'
+	has "$mode 40e a Task with a live Plan refuses" "$out" 'task-002 has 1 live Plan(s) (plan-001): record each one'
 	hasnt "$mode 40f and writes nothing" "$(cat "$FR/docs/tasks/LEDGER.md")" 'task-002 — implemented'
-	out=$(cd "$FR" && nav ledger deferred plan-003 "x")
-	has "$mode 40g deferred takes a direction, epic or task" "$out" 'deferred takes a direction, epic or task, and plan-003 is a plan'
+	out=$(cd "$FR" && nav ledger deferred probe-a "x")
+	has "$mode 40g deferred takes a direction, epic, task or plan" "$out" 'deferred takes a direction, epic, task or plan, and probe-a is a probe'
 	out=$(cd "$FR" && nav ledger deferred direction-003 "parked; reopens after the lab")
 	has "$mode 40h a deferred line, in the kind's own ledger" "$(cat "$FR/docs/directions/LEDGER.md")" '^- direction-003 — deferred 2026-10-09 — parked; reopens after the lab$'
 	out=$(cd "$FR" && nav frontier)
@@ -1108,6 +1108,31 @@ frontier_tests() {
 	has "$mode 40D a (planned) manifest is still childless" "$out" '^epic      epic-007  childless → /breakdown'
 	out=$(cd "$FR" && nav ledger done epic-006 "seen in use there")
 	hasnt "$mode 40E a done line takes it off" "$(cd "$FR" && nav frontier)" '^epic      epic-006'
+	# adr-0009 amendment 2026-12-04: an unbuilt Plan is deferred or abandoned in the
+	# plans ledger, and a parked Plan is not live for any Task it relates to.
+	fm docs/tasks/020-t.md task-020 "direction-005"
+	fm docs/tasks/021-t.md task-021 "direction-005"
+	fm docs/plans/020-p.md plan-020 "task-020, task-021"
+	out=$(cd "$FR" && nav ledger implemented task-021 "x")
+	has "$mode 40F the refusal names the live Plan and the way out" "$out" 'task-021 has 1 live Plan(s) (plan-020): record each one (sp ledger implemented <plan> "N/N passed"), or sp ledger abandoned <plan> "<why>" for one that will not be built'
+	out=$(cd "$FR" && nav ledger abandoned task-020 "dropped")
+	has "$mode 40G a Plan under an abandoned Task still holds its other Task" "$(cd "$FR" && nav ledger implemented task-021 "x")" 'task-021 has 1 live Plan(s)'
+	out=$(cd "$FR" && nav ledger abandoned plan-020 "its Task was dropped; never built")
+	has "$mode 40H an abandoned Plan line, in the plans ledger" "$(cat "$FR/docs/plans/LEDGER.md")" '^- plan-020 — abandoned 2026-10-09 — its Task was dropped; never built$'
+	out=$(cd "$FR" && nav ledger implemented task-021 "built in def5678")
+	has "$mode 40I an abandoned Plan is not live: the Plan-less line is taken" "$(cat "$FR/docs/tasks/LEDGER.md")" '^- task-021 — implemented 2026-10-09 — evidence: built in def5678$'
+	out=$(cd "$FR" && nav frontier --awaiting)
+	has "$mode 40J the Task awaits its effect" "$out" '^awaiting  task-021  awaiting an observed effect'
+	hasnt "$mode 40K the abandoned Plan is no row" "$out" 'plan-020'
+	has "$mode 40L tree shows the Plan's state" "$(cd "$FR" && nav tree plan-020)" '^tree      plan-020 .*\[abandoned 2026-10-09\]$'
+	has "$mode 40M export derives it abandoned" "$(cd "$FR" && "$SP" export | tr -d ' \n')" '"id":"plan-020","kind":"plan"[^}]*"state":"abandoned"'
+	fm docs/tasks/022-t.md task-022 "direction-005"
+	fm docs/plans/022-p.md plan-022 "task-022"
+	out=$(cd "$FR" && nav ledger deferred plan-022 "not this quarter")
+	has "$mode 40N a deferred Plan line" "$(cat "$FR/docs/plans/LEDGER.md")" '^- plan-022 — deferred 2026-10-09 — not this quarter$'
+	hasnt "$mode 40O a deferred Plan lifts no Task to in-progress" "$(cd "$FR" && "$SP" export | tr -d ' \n')" '"id":"task-022","kind":"task"[^}]*"state":"in-progress"'
+	out=$(cd "$FR" && nav ledger reopened plan-022 "back on")
+	has "$mode 40P reopened: the Plan is a row again" "$(cd "$FR" && nav frontier)" '^plan      plan-022  unimplemented'
 }
 
 # 41. export (task-034, adr-0010): one JSON document on stdout, outside the
