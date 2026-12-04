@@ -92,6 +92,8 @@ First check that docs/CONTEXT.md doesn't already define it.
 **Current strategic themes update (cycle shift):**
 When the signal shows a theme is no longer active or a new one is emerging, propose the updated table. A full replacement is allowed at cycle boundaries.
 
+A theme set `parked` or `closed` also takes a ledger line on its product Direction, written with the table change: `sp ledger deferred <product-direction> "<why; what reopens it>"` for parked, `sp ledger abandoned <product-direction> "<why>"` for closed, and `sp ledger reopened` when it goes active again. The frontier reads the line, not the table, so without the line its Stories stay listed as open work (facilitated-waterfall adr-0009 amendment 2026-12-04, products).
+
 Show the current section and the proposed addition side by side. Follow confirm-before-write: execute on the PM's explicit yes.
 
 ---

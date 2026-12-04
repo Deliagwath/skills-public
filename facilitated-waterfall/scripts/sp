@@ -451,9 +451,12 @@ usage     sp ledger implemented <plan> "<N>/<N> passed"
                                   a look that saw neither the effect nor its
                                   failure (adr-0013); only a Task awaiting an
                                   observed effect; no state, a later done wins
-          sp ledger deferred <direction|epic|task> "<why; what reopens it>"
-          sp ledger abandoned <direction|epic|task> "<why>"
-          sp ledger reopened <direction|epic|task> "<why>"
+          sp ledger deferred <direction|epic|task|plan> "<why; what reopens it>"
+          sp ledger abandoned <direction|epic|task|plan> "<why>"
+          sp ledger reopened <direction|epic|task|plan> "<why>"
+                                  the three also take a product Direction,
+                                  product Epic or Story (docs/product/ ledgers);
+                                  a park takes everything under it off the rows
           sp ledger reconcile <probe> "<one-line outcome>"
           sp ledger requested <direction|epic|task|plan|open probe> "<note>"
                                   the operator marks it for work (task-035);
@@ -2162,7 +2165,7 @@ xws_manifest() {
 	xws_facts "$T/xrefs" "$T/xf"
 }
 ledgers() {
-	for l in docs/directions/LEDGER.md docs/epics/LEDGER.md docs/plans/LEDGER.md docs/tasks/LEDGER.md docs/probes/LEDGER.md docs/product/probes/LEDGER.md; do
+	for l in docs/directions/LEDGER.md docs/epics/LEDGER.md docs/plans/LEDGER.md docs/tasks/LEDGER.md docs/probes/LEDGER.md docs/product/directions/LEDGER.md docs/product/epics/LEDGER.md docs/product/stories/LEDGER.md docs/product/probes/LEDGER.md; do
 		[ -f "$l" ] && awk -v l="$l" '{ print l "\t" $0 }' "$l"
 	done >"$T/ledgers" || :
 }
@@ -2307,10 +2310,11 @@ function g_walk(p, d,  i, n, a, c) {
 }
 # A deferred or abandoned artifact parks its structure below it (adr-0009):
 # PARK names its verb, OFF holds it and everything under it. ADRs and probes
-# are not parked: an open probe is still resume work. Only a Direction, Epic
-# or Task parks: a probe ledger line also says abandoned.
+# are not parked: an open probe is still resume work. Only a Direction, Epic,
+# Task, Plan, product Direction, product Epic or Story parks (adr-0009 and its
+# amendments): a probe ledger line also says abandoned.
 function g_park(  p) {
-	for (p in LED) if (LED[p] ~ /^(deferred|abandoned) / && R_KP[p] ~ /^(direction|epic|task|plan)$/) { PARK[p] = substr(LED[p], 1, index(LED[p], " ") - 1); OFF[p] = 1 }
+	for (p in LED) if (LED[p] ~ /^(deferred|abandoned) / && R_KP[p] ~ /^(direction|epic|task|plan|product-direction|product-epic|story)$/) { PARK[p] = substr(LED[p], 1, index(LED[p], " ") - 1); OFF[p] = 1 }
 	for (p in PARK) park(p, 1)
 }
 function park(p, d,  i, n, a, c) {
@@ -3013,12 +3017,16 @@ q_ledger() {
 		need=task ledger=docs/tasks/LEDGER.md line="- $rid — checked $day — $text"
 		;;
 	deferred | abandoned | reopened)
-		# adr-0009: a Direction, Epic, Task or (amendment 2026-12-04) Plan, in its own kind's ledger.
+		# adr-0009: a Direction, Epic, Task or (amendments 2026-12-04) Plan, product
+		# Direction, product Epic or Story, in its own kind's ledger.
 		case $k in
-		direction | epic | task | plan) need=$k ;;
-		*) die "$verb takes a direction, epic, task or plan, and $rid is a $k" ;;
+		direction | epic | task | plan) need=$k ledger=docs/${k}s/LEDGER.md ;;
+		product-direction) need=$k ledger=docs/product/directions/LEDGER.md ;;
+		product-epic) need=$k ledger=docs/product/epics/LEDGER.md ;;
+		story) need=$k ledger=docs/product/stories/LEDGER.md ;;
+		*) die "$verb takes a direction, epic, task, plan, product direction, product epic or story, and $rid is a $k" ;;
 		esac
-		ledger=docs/${k}s/LEDGER.md line="- $rid — $verb $day — $text"
+		line="- $rid — $verb $day — $text"
 		;;
 	requested | withdrawn | blocked | unblocked)
 		# task-035: a request is a line, never state. Refused where the assistant
@@ -3059,7 +3067,7 @@ q_ledger() {
 		*) ledger=docs/probes/LEDGER.md line="- $rid — reconciled $day — $text" st=reconciled ;;
 		esac
 		;;
-	*) die "no ledger verb '$verb': implemented <plan|plan-less task>, done <direction|epic|task>, not-achieved <task>, checked <awaiting task>, deferred|abandoned|reopened <direction|epic|task>, reconcile <probe>, requested|withdrawn|blocked|unblocked <direction|epic|task|plan|open probe>" ;;
+	*) die "no ledger verb '$verb': implemented <plan|plan-less task>, done <direction|epic|task>, not-achieved <task>, checked <awaiting task>, deferred|abandoned|reopened <direction|epic|task|plan|product-direction|product-epic|story>, reconcile <probe>, requested|withdrawn|blocked|unblocked <direction|epic|task|plan|open probe>" ;;
 	esac
 	[ "$k" = "$need" ] || die "$verb takes a $need, and $rid is a $k"
 	mkdir -p "$(dirname "$ledger")"

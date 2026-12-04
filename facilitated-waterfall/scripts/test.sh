@@ -1053,7 +1053,7 @@ frontier_tests() {
 	has "$mode 40e a Task with a live Plan refuses" "$out" 'task-002 has 1 live Plan(s) (plan-001): record each one'
 	hasnt "$mode 40f and writes nothing" "$(cat "$FR/docs/tasks/LEDGER.md")" 'task-002 — implemented'
 	out=$(cd "$FR" && nav ledger deferred probe-a "x")
-	has "$mode 40g deferred takes a direction, epic, task or plan" "$out" 'deferred takes a direction, epic, task or plan, and probe-a is a probe'
+	has "$mode 40g deferred takes a direction, epic, task, plan or product artifact" "$out" 'deferred takes a direction, epic, task, plan, product direction, product epic or story, and probe-a is a probe'
 	out=$(cd "$FR" && nav ledger deferred direction-003 "parked; reopens after the lab")
 	has "$mode 40h a deferred line, in the kind's own ledger" "$(cat "$FR/docs/directions/LEDGER.md")" '^- direction-003 — deferred 2026-10-09 — parked; reopens after the lab$'
 	out=$(cd "$FR" && nav frontier)
@@ -1133,6 +1133,31 @@ frontier_tests() {
 	hasnt "$mode 40O a deferred Plan lifts no Task to in-progress" "$(cd "$FR" && "$SP" export | tr -d ' \n')" '"id":"task-022","kind":"task"[^}]*"state":"in-progress"'
 	out=$(cd "$FR" && nav ledger reopened plan-022 "back on")
 	has "$mode 40P reopened: the Plan is a row again" "$(cd "$FR" && nav frontier)" '^plan      plan-022  unimplemented'
+	# adr-0009 amendment 2026-12-04 (products): a product Direction, product Epic or
+	# Story takes the park lines in its own ledger under docs/product/, and parks
+	# what is under it, the FW work engineered from its Stories included.
+	out=$(cd "$FR" && nav frontier)
+	has "$mode 40Q before: a Story and FW work under it are rows" "$out" '^story     story-001  unengineered'
+	has "$mode 40Q2 before: FW work under story-002 is a row" "$out" '^resume    task-004  effect not achieved'
+	out=$(cd "$FR" && nav ledger deferred product-direction-002 "parked until the engine is settled")
+	has "$mode 40R a deferred product Direction line, in its own ledger" "$(cat "$FR/docs/product/directions/LEDGER.md")" '^- product-direction-002 — deferred 2026-10-09 — parked until the engine is settled$'
+	out=$(cd "$FR" && nav frontier)
+	hasnt "$mode 40S its Stories are off the rows" "$out" '^story     story-001'
+	hasnt "$mode 40T and the FW work engineered from them" "$out" '^resume    task-004'
+	has "$mode 40U an open product probe under it is still resume work" "$out" '^resume    probe-p'
+	has "$mode 40V tree shows it" "$(cd "$FR" && nav tree product-direction-002)" '^tree      product-direction-002 .*\[deferred 2026-10-09\]$'
+	has "$mode 40W export derives it deferred" "$(cd "$FR" && "$SP" export | tr -d ' \n')" '"id":"product-direction-002","kind":"product-direction"[^}]*"state":"deferred"'
+	hasnt "$mode 40X a product ledger is no artifact" "$(cd "$FR" && nav check --all)" 'LEDGER'
+	out=$(cd "$FR" && nav ledger reopened product-direction-002 "back on")
+	has "$mode 40Y reopened: the Story is a row again" "$(cd "$FR" && nav frontier)" '^story     story-001  unengineered'
+	out=$(cd "$FR" && nav ledger abandoned story-001 "will not be built")
+	has "$mode 40Z an abandoned Story line, in the stories ledger" "$(cat "$FR/docs/product/stories/LEDGER.md")" '^- story-001 — abandoned 2026-10-09 — will not be built$'
+	hasnt "$mode 40Z2 an abandoned Story is no row" "$(cd "$FR" && nav frontier)" '^story     story-001'
+	out=$(cd "$FR" && nav ledger reopened story-001 "back on")
+	fm docs/product/epics/001-pe.md product-epic-001 "product-direction-001"
+	out=$(cd "$FR" && nav ledger deferred product-epic-001 "not this cycle")
+	has "$mode 40Z3 a deferred product Epic line, in the epics ledger" "$(cat "$FR/docs/product/epics/LEDGER.md")" '^- product-epic-001 — deferred 2026-10-09 — not this cycle$'
+	rm -f "$FR/docs/product/epics/001-pe.md"
 }
 
 # 41. export (task-034, adr-0010): one JSON document on stdout, outside the

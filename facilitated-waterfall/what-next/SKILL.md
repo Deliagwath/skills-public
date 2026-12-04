@@ -63,7 +63,7 @@ These are the classes `sp frontier` lists, in its order; its fixture (`scripts/t
 
 Sanity-check the counts against the ledger lines you just read. A stage that comes out almost entirely orphan, or an orphan the ledger contradicts (a Task whose Plan is in the plan ledger, counted "unplanned"), points at the extraction or the links: re-check 2–3 artifacts' raw frontmatter — inline vs block `relates`, id vs path form. When the links are genuinely under-maintained, say so in the recommendation and let Phase 3's codebase check decide.
 
-A superseded artifact is sealed and is not an orphan. A Direction, Epic, Task or Plan whose latest line in its kind's ledger is `deferred` or `abandoned` is **parked** (adr-0009): it and the structure under it are in no class, counted on one line, until a later `reopened` line. Open probes under a parked artifact remain resume work. State comes from the ledgers, not from a written `status:` on a Direction, Epic, Task or Plan (`conventions` → Status & ledger).
+A superseded artifact is sealed and is not an orphan. A Direction, Epic, Task, Plan, product Direction, product Epic or Story whose latest line in its kind's ledger is `deferred` or `abandoned` is **parked** (adr-0009): it and the structure under it are in no class, counted on one line, until a later `reopened` line. Open probes under a parked artifact remain resume work. State comes from the ledgers, not from a written `status:` on a Direction, Epic, Task or Plan (`conventions` → Status & ledger).
 
 One more class sits **below every frontier class**, as guidance:
 
