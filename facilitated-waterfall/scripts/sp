@@ -443,9 +443,11 @@ sp ledger — append one ledger line (adr-0004: done is a line, not a status)
 usage     sp ledger implemented <plan> "<N>/<N> passed"
           sp ledger implemented <task> "<evidence: commits, probe, paths>"
                                   a Plan-less Task only (adr-0009)
-          sp ledger done <direction|epic|task> "<the effect seen, where>"
+          sp ledger done <direction|epic|task|story> "<the effect seen, where>"
                                   a Direction or Epic only when finished
-                                  without children (adr-0009 amendment)
+                                  without children; a Story when its Outcome
+                                  was seen, in docs/product/stories/LEDGER.md
+                                  (adr-0009 amendments)
           sp ledger not-achieved <task> "<what was seen>"
           sp ledger checked <task> "looked at <where>; <what is still missing>"
                                   a look that saw neither the effect nor its
@@ -2332,7 +2334,7 @@ function fclass(p,  k, st, led, n, o) {
 	# Test LED[p] only behind (p in LED): a lookup alone would create it.
 	led = (p in LED) ? LED[p] : ""
 	if (k == "probe") { if (st == "open") return 1 SUBSEP "resume" SUBSEP "open probe" SUBSEP (p ~ /^docs\/product\// ? "reflect" : "bottom-up"); return "" }
-	if (k ~ /^(direction|epic|task)$/ && led ~ /^done /) return ""
+	if (k ~ /^(direction|epic|task|story)$/ && led ~ /^done /) return ""
 	if (k == "task" && led ~ /^effect not achieved /) return 2 SUBSEP "resume" SUBSEP "effect not achieved" SUBSEP "bottom-up, this ledger line as Trigger"
 	if (k == "product-direction") return kids(p, "product-epic story") ? "" : 3 SUBSEP "product" SUBSEP "childless" SUBSEP "direct Breakdown"
 	if (k == "story") return kids(p, "direction task") ? "" : 4 SUBSEP "story" SUBSEP "unengineered" SUBSEP "top-down"
@@ -2990,12 +2992,14 @@ q_ledger() {
 		fi
 		;;
 	done | effect)
-		# adr-0009 amendment: a Direction or Epic finished without children is done too.
+		# adr-0009 amendments: a Direction or Epic finished without children is done
+		# too (2026-10-20), and so is a Story whose Outcome was seen (2026-12-08).
 		case $k in
-		direction | epic | task) need=$k ;;
-		*) die "done takes a direction, epic or task, and $rid is a $k" ;;
+		direction | epic | task) need=$k ledger=docs/${k}s/LEDGER.md ;;
+		story) need=$k ledger=docs/product/stories/LEDGER.md ;;
+		*) die "done takes a direction, epic, task or story, and $rid is a $k" ;;
 		esac
-		ledger=docs/${k}s/LEDGER.md line="- $rid — done $day — effect: $text"
+		line="- $rid — done $day — effect: $text"
 		;;
 	not-achieved) need=task ledger=docs/tasks/LEDGER.md line="- $rid — effect not achieved $day — $text" ;;
 	checked)
@@ -3067,7 +3071,7 @@ q_ledger() {
 		*) ledger=docs/probes/LEDGER.md line="- $rid — reconciled $day — $text" st=reconciled ;;
 		esac
 		;;
-	*) die "no ledger verb '$verb': implemented <plan|plan-less task>, done <direction|epic|task>, not-achieved <task>, checked <awaiting task>, deferred|abandoned|reopened <direction|epic|task|plan|product-direction|product-epic|story>, reconcile <probe>, requested|withdrawn|blocked|unblocked <direction|epic|task|plan|open probe>" ;;
+	*) die "no ledger verb '$verb': implemented <plan|plan-less task>, done <direction|epic|task|story>, not-achieved <task>, checked <awaiting task>, deferred|abandoned|reopened <direction|epic|task|plan|product-direction|product-epic|story>, reconcile <probe>, requested|withdrawn|blocked|unblocked <direction|epic|task|plan|open probe>" ;;
 	esac
 	[ "$k" = "$need" ] || die "$verb takes a $need, and $rid is a $k"
 	mkdir -p "$(dirname "$ledger")"

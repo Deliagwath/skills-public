@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `sp ledger done` takes a Story, in `docs/product/stories/LEDGER.md` (adr-0009 amendment 2026-12-08). A done Story is no frontier row and parks nothing under it, so a Story whose Outcome was met by another workspace's Task — which `sp` cannot see as its child — can be closed with a line instead of staying `unengineered`.
 - `sp ledger deferred|abandoned|reopened` take a product Direction, product Epic or Story, in `docs/product/directions/`, `docs/product/epics/` or `docs/product/stories/LEDGER.md` (adr-0009 amendment 2026-12-04, products). A parked product artifact takes everything under it off the frontier rows, including the FW work engineered from its Stories. An open probe under it is still resume work. `product-waterfall` `direct` and `reflect` write the line whenever they set a Theme `parked` or `closed`.
 - `sp ledger deferred|abandoned|reopened` take a Plan, in `docs/plans/LEDGER.md` (adr-0009 amendment 2026-12-04). A parked Plan is no live Plan: a Task it relates to can take a Plan-less `implemented` line, derives its state from its other Plans, and is not lifted to in-progress by it. The refusal for a Task with live Plans names them and points to `sp ledger abandoned <plan>` for one that will not be built.
 - `sp` read verbs follow a `<name>:<id>` link into the workspace the name resolves to, read-only (task-041, adr-0015 §4).

@@ -167,7 +167,7 @@ Show Added, Changed, Unchanged, then the full result. Confirm before writing.
 
 In subroutine mode, return the outcome to `bottom-up`: the Revision text, or "Story holds; find a mechanism that meets it."
 
-**Parking.** When the PM sets a Direction, Epic or Story aside, or drops it, write the ledger line, not a `status:`. Use `sp ledger deferred <id> "<why; what reopens it>"`, `sp ledger abandoned <id> "<why>"`, or `sp ledger reopened <id> "<why>"` to bring it back. Mirror a Direction's line in its Themes row (`parked` / `closed`). A park takes what is under it off the frontier, including the FW work engineered from its Stories (facilitated-waterfall adr-0009 amendment 2026-12-04, products).
+**Parking.** When the PM sets a Direction, Epic or Story aside, or drops it, write the ledger line, not a `status:`. Use `sp ledger deferred <id> "<why; what reopens it>"`, `sp ledger abandoned <id> "<why>"`, or `sp ledger reopened <id> "<why>"` to bring it back. Mirror a Direction's line in its Themes row (`parked` / `closed`). A park takes what is under it off the frontier, including the FW work engineered from its Stories (facilitated-waterfall adr-0009 amendment 2026-12-04, products). A Story whose Outcome was seen met is closed with `sp ledger done <story-id> "<the Outcome as seen, and where>"` — the only close for a Story whose engineering lives in another workspace, since no local Direction or Task relates it (adr-0009 amendment 2026-12-08).
 
 ---
 

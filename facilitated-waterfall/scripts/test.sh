@@ -1095,7 +1095,7 @@ frontier_tests() {
 	out=$(cd "$FR" && nav frontier)
 	has "$mode 40A a done Direction parks nothing below it" "$out" '^task      task-010  unplanned'
 	out=$(cd "$FR" && nav ledger done plan-003 "x")
-	has "$mode 40B done refuses a plan" "$out" 'done takes a direction, epic or task, and plan-003 is a plan'
+	has "$mode 40B done refuses a plan" "$out" 'done takes a direction, epic, task or story, and plan-003 is a plan'
 	# An Epic whose own Tasks manifest names another workspace's Task is broken down
 	# there (probe-2026-10-24-frontier-calls-a-cross-repo-epic-childless); never followed.
 	fm docs/epics/006-e.md epic-006 "direction-003"
@@ -1158,6 +1158,16 @@ frontier_tests() {
 	out=$(cd "$FR" && nav ledger deferred product-epic-001 "not this cycle")
 	has "$mode 40Z3 a deferred product Epic line, in the epics ledger" "$(cat "$FR/docs/product/epics/LEDGER.md")" '^- product-epic-001 — deferred 2026-10-09 — not this cycle$'
 	rm -f "$FR/docs/product/epics/001-pe.md"
+	# adr-0009 amendment 2026-12-08: a Story whose Outcome was seen (here or by
+	# another workspace's Task) takes a done line in the stories ledger.
+	out=$(cd "$FR" && nav ledger done story-001 "met by other:task-103, operator Go")
+	has "$mode 40Z4 a done Story line, in the stories ledger" "$(cat "$FR/docs/product/stories/LEDGER.md")" '^- story-001 — done 2026-10-09 — effect: met by other:task-103, operator Go$'
+	hasnt "$mode 40Z5 a done Story is no row" "$(cd "$FR" && nav frontier)" '^story     story-001'
+	has "$mode 40Z6 tree shows it" "$(cd "$FR" && nav tree story-001)" '^tree      story-001 .*\[done 2026-10-09\]$'
+	has "$mode 40Z7 export derives it done" "$(cd "$FR" && "$SP" export | tr -d ' \n')" '"id":"story-001","kind":"story"[^}]*"state":"done"'
+	has "$mode 40Z8 done still refuses a product Direction" "$(cd "$FR" && nav ledger done product-direction-002 "x")" 'done takes a direction, epic, task or story, and product-direction-002 is a product-direction'
+	out=$(cd "$FR" && nav ledger reopened story-001 "back on")
+	has "$mode 40Z9 reopened: the Story is a row again" "$(cd "$FR" && nav frontier)" '^story     story-001  unengineered'
 }
 
 # 41. export (task-034, adr-0010): one JSON document on stdout, outside the
@@ -1905,7 +1915,7 @@ EOF
 	out=$(cd "$R" && nav ledger implemented plan-030 "3/3 passed")
 	has "$mode 34d an implemented line" "$(cat "$R/docs/plans/LEDGER.md")" '^- plan-030 — implemented 2026-10-09 — verification: 3/3 passed$'
 	out=$(cd "$R" && nav ledger done plan-030 "x")
-	has "$mode 34e the wrong kind refuses" "$out" 'done takes a direction, epic or task, and plan-030 is a plan'
+	has "$mode 34e the wrong kind refuses" "$out" 'done takes a direction, epic, task or story, and plan-030 is a plan'
 	out=$(cd "$R" && nav ledger reconcile probe-b "found and fixed")
 	has "$mode 34f a reconcile line" "$(cat "$R/docs/probes/LEDGER.md")" '^- probe-b — reconciled 2026-10-09 — found and fixed$'
 	has "$mode 34g and the probe's status" "$(cat "$R/docs/probes/probe-b.md")" '^status: reconciled$'
