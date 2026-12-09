@@ -28,6 +28,8 @@ Ask one question at a time. Give your recommended answer before waiting for a re
 
 **Unattended runs** (an overseer item, a background job) drive the drill against code and docs, recording each decision with the evidence that took it. The run's block channel carries the questions that are the operator's (whether/when to deploy, whether to touch another repo).
 
+**Stop branch** (an unattended run): when the run's stop check says stop (a time limit, or a stand-down), write a dated Findings block into the run's working probe — what is done, what is next, the open question if any — commit it, and end; do not start another step. The working probe is the open probe the run owns. If the Task's origin probe is already reconciled (frozen), mint a fresh one (`sp new probe "task-NNN <short>" --relates <task>,<plan>`); never write Findings into a frozen probe. And if the step that triggered the stop is actually complete with nothing pending — the next work rides the artifact's own frontier row — reconcile the freshly-minted probe in the same run: an open probe with nothing to wait on strands a hollow row on the frontier that no carry can act on.
+
 ## Phase 3 — Write
 
 Make the file with `sp new plan "<title>" --relates <task-id>,<adr-id>,…` (it numbers it, writes `docs/plans/NNN-slug.md` with `id: plan-NNN`, and prints the path), fill it as below, and run `sp check <plan-id>`. Without `sp`, number from the highest file in `docs/plans/`:
