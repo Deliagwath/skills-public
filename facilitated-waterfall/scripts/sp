@@ -350,9 +350,12 @@ usage     sp frontier [<id|path>] [--awaiting]
           with no row is counted on a requested line. An artifact with a block
           in force (sp ledger blocked) leaves its class for the blocked rows,
           listed first with the question its line carries, until a later
-          unblocked line clears it. With an id, only
+          unblocked line clears it. An open probe untouched for 14 days or
+          more says "idle N days" on its row: its last commit, or its mtime
+          when it has none or holds uncommitted edits. With an id, only
           that artifact and what sp tree lists under it.
 reads     frontmatter and docs/*/LEDGER.md; a written status: counts only on a probe;
+          git log and git status for open probes;
           the ledgers of a workspace an Epic Tasks table names
 writes    nothing but sp's state
 example   sp frontier
@@ -2448,8 +2451,29 @@ q_frontier() {
 	xws_manifest
 	ledgers
 	: >"$T/frows"
-	awk -F'\t' -v root="$f" -v xmanf="$T/xman" -v xff="$T/xf" -v aw="$AWAITING" -v rowsf="$T/frows" -v idsf="$STATE/ids" -v ledf="$T/ledgers" -v sizesf="$STATE/sizes" "$AWK_FM$AWK_RESOLVE$AWK_GRAPH"'
-	function row(r, stage, p, cls, skill,  t, q, o, ck) {
+	# Each open probe and the day it was last touched: its last commit, or its
+	# mtime when it has none or holds uncommitted edits. An idle one says so.
+	dirty=
+	[ "$GIT" = 0 ] || dirty=$(git status --porcelain -- docs/probes docs/product/probes 2>/dev/null || :)
+	grep -l -E "^status:[[:space:]]*[\"']?open" docs/probes/*.md docs/product/probes/*.md 2>/dev/null |
+		while IFS= read -r p; do
+			d=
+			if [ "$GIT" = 1 ] && ! printf '%s\n' "$dirty" | grep -qF "$p"; then
+				d=$(git log -1 --format=%cs -- "$p" 2>/dev/null || :)
+			fi
+			[ -n "$d" ] || d=$(date -r "$p" +%Y-%m-%d)
+			printf '%s\t%s\n' "$p" "$d"
+		done >"$T/idle"
+	awk -F'\t' -v root="$f" -v xmanf="$T/xman" -v xff="$T/xf" -v aw="$AWAITING" -v rowsf="$T/frows" -v idsf="$STATE/ids" -v ledf="$T/ledgers" -v sizesf="$STATE/sizes" -v idlef="$T/idle" -v td="$(today)" "$AWK_FM$AWK_RESOLVE$AWK_GRAPH"'
+	# A day number for YYYY-MM-DD (days from civil), for an idle count.
+	function dn(s,  y, m) {
+		y = substr(s, 1, 4) + 0; m = substr(s, 6, 2) + 0
+		if (m < 3) { y--; m += 12 }
+		return 365 * y + int(y / 4) - int(y / 100) + int(y / 400) + int((153 * (m - 3) + 2) / 5) + substr(s, 9, 2)
+	}
+	function row(r, stage, p, cls, skill,  t, q, o, ck, n) {
+		# An open probe untouched for 14 days or more says how long.
+		if (cls == "open probe" && (p in TOUCHED) && (n = dn(td) - dn(TOUCHED[p])) >= 14) cls = cls " · idle " n " days"
 		t = (p in IN) ? IN[p] : "no intent line" (R_KP[p] == "probe" ? " (title: " TI[p] ")" : "")
 		# A blocked row carries its question, the text after "blocked DATE — ".
 		if (cls == "blocked") { t = BL[p]; sub(/^.* — blocked [0-9-]+ — /, "", t) }
@@ -2495,6 +2519,8 @@ q_frontier() {
 	}
 	BEGIN {
 		graph_load(idsf, ledf, sizesf); g_xload(xmanf, xff)
+		while ((getline l < idlef) > 0) { split(l, a, "\t"); TOUCHED[a[1]] = a[2] }
+		close(idlef)
 		if (root != "") g_sub(root)
 		g_park()
 		for (i = 1; i <= rs_n; i++) {

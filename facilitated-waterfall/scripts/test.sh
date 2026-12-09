@@ -1003,6 +1003,11 @@ frontier_tests() {
 	hasnt "$mode 39k a Direction broken into Tasks is not childless" "$out" 'direction-003\|direction-005'
 	hasnt "$mode 39l a ledgered Plan, by id or path, is not a row" "$out" 'plan-001\|plan-002'
 	contract "$mode 39m contract: frontier" "$out"
+	touch -t 202601010000 "$FR/docs/probes/probe-a.md"
+	out=$(cd "$FR" && SP_TODAY=2026-01-20 nav frontier)
+	has "$mode 39m2 an open probe untouched 14+ days says idle" "$out" 'probe-a  open probe · idle 19 days → bottom-up'
+	out=$(cd "$FR" && SP_TODAY=2026-01-10 nav frontier)
+	has "$mode 39m3 under 14 days it does not" "$out" 'probe-a  open probe → bottom-up'
 	out=$(cd "$FR" && nav frontier --awaiting)
 	has "$mode 39n --awaiting lists them last" "$(printf '%s\n' "$out" | tail -1)" '^awaiting  task-002  awaiting an observed effect → observe'
 	out=$(cd "$FR" && nav frontier direction-003)
